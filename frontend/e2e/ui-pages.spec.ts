@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 // The fleet's harness (`@xinutec/ui-harness`, ~/Code/ui-harness), shipped as compiled JS.
 import {
+  expectBackGoesUp,
   expectIconFontLoaded,
   expectNoHorizontalOverflow,
   expectCleanLayout,
@@ -31,6 +32,14 @@ for (const { route, url } of screens(routesFrom('e2e/routes.json'), { id: String
     await expectCleanLayout(page, testInfo, { allow: route === '/t/:id' ? MD_SCROLLERS : [] });
   });
 }
+/** Every screen may be the first: back from it goes where its arrow does, not out of the app. */
+for (const { route, url } of screens(routesFrom('e2e/routes.json'), { id: String(TASKS[1].id) })) {
+  test(`back from ${route} as the first screen goes up`, async ({ page }) => {
+    await mockApi(page);
+    await expectBackGoesUp(page, url);
+  });
+}
+
 test('the suite really runs at phone geometry', async ({ page }) => {
   await mockApi(page);
   await page.goto('/');

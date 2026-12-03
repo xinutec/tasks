@@ -45,11 +45,11 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@xinutec/ui-harness':
-        specifier: github:xinutec/ui-harness#1640f9d345d481481d81b01cb9987476ee7a14fe
-        version: https://codeload.github.com/xinutec/ui-harness/tar.gz/1640f9d345d481481d81b01cb9987476ee7a14fe(@playwright/test@1.63.0)
+        specifier: github:xinutec/ui-harness#fc8c52cb152d8880e1adf679db0cf9f4e15099b0
+        version: https://codeload.github.com/xinutec/ui-harness/tar.gz/fc8c52cb152d8880e1adf679db0cf9f4e15099b0(@playwright/test@1.63.0)
       '@xinutec/ui-scaffold':
-        specifier: github:xinutec/ui-harness#1640f9d345d481481d81b01cb9987476ee7a14fe&path:/scaffold
-        version: https://codeload.github.com/xinutec/ui-harness/tar.gz/1640f9d345d481481d81b01cb9987476ee7a14fe#path:/scaffold(08be34e2dd5a76facda4a39f8ea59279)
+        specifier: github:xinutec/ui-harness#fc8c52cb152d8880e1adf679db0cf9f4e15099b0&path:/scaffold
+        version: https://codeload.github.com/xinutec/ui-harness/tar.gz/fc8c52cb152d8880e1adf679db0cf9f4e15099b0#path:/scaffold(08be34e2dd5a76facda4a39f8ea59279)
       material-icons:
         specifier: ^1.13.14
         version: 1.13.14
@@ -1636,8 +1636,8 @@ packages:
   '@vitest/utils@4.1.12':
     resolution: {integrity: sha512-Q3awXrwOfEV+qc3WmO5ONyE0yO7Q1gQ9/oyHxGLZ/pl7N3NO/ZztqQwKLuwMkV+CA1JYSIeO3gkHnRDIo4AVaA==}
 
-  '@xinutec/ui-harness@https://codeload.github.com/xinutec/ui-harness/tar.gz/1640f9d345d481481d81b01cb9987476ee7a14fe':
-    resolution: {gitHosted: true, integrity: sha512-mWvwWh+oZFmSoPbP+Ch8sSHI00GU29ck+oxDXxnE8hqoEJocqDx9tlyMu0b7+VtdS6YMSfr7IB9n6ghPri/sEw==, tarball: https://codeload.github.com/xinutec/ui-harness/tar.gz/1640f9d345d481481d81b01cb9987476ee7a14fe}
+  '@xinutec/ui-harness@https://codeload.github.com/xinutec/ui-harness/tar.gz/fc8c52cb152d8880e1adf679db0cf9f4e15099b0':
+    resolution: {gitHosted: true, integrity: sha512-dqHNRfvn3iQQKZSCk/XvV1r0WsTuMryWgOO+DXFLNIpOl9QjvqP0+kMq4vkVpsA2Qwg3E/k2ZWXue3zNnCSUYA==, tarball: https://codeload.github.com/xinutec/ui-harness/tar.gz/fc8c52cb152d8880e1adf679db0cf9f4e15099b0}
     version: 0.1.0
     peerDependencies:
       '@playwright/test': '>=1.61.0'
@@ -1645,8 +1645,8 @@ packages:
       '@playwright/test':
         optional: true
 
-  '@xinutec/ui-scaffold@https://codeload.github.com/xinutec/ui-harness/tar.gz/1640f9d345d481481d81b01cb9987476ee7a14fe#path:/scaffold':
-    resolution: {gitHosted: true, integrity: sha512-mWvwWh+oZFmSoPbP+Ch8sSHI00GU29ck+oxDXxnE8hqoEJocqDx9tlyMu0b7+VtdS6YMSfr7IB9n6ghPri/sEw==, path: /scaffold, tarball: https://codeload.github.com/xinutec/ui-harness/tar.gz/1640f9d345d481481d81b01cb9987476ee7a14fe}
+  '@xinutec/ui-scaffold@https://codeload.github.com/xinutec/ui-harness/tar.gz/fc8c52cb152d8880e1adf679db0cf9f4e15099b0#path:/scaffold':
+    resolution: {gitHosted: true, integrity: sha512-dqHNRfvn3iQQKZSCk/XvV1r0WsTuMryWgOO+DXFLNIpOl9QjvqP0+kMq4vkVpsA2Qwg3E/k2ZWXue3zNnCSUYA==, path: /scaffold, tarball: https://codeload.github.com/xinutec/ui-harness/tar.gz/fc8c52cb152d8880e1adf679db0cf9f4e15099b0}
     version: 0.1.0
     peerDependencies:
       '@angular/cdk': ^22.1.7
@@ -4474,13 +4474,13 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.2.0
 
-  '@xinutec/ui-harness@https://codeload.github.com/xinutec/ui-harness/tar.gz/1640f9d345d481481d81b01cb9987476ee7a14fe(@playwright/test@1.63.0)':
+  '@xinutec/ui-harness@https://codeload.github.com/xinutec/ui-harness/tar.gz/fc8c52cb152d8880e1adf679db0cf9f4e15099b0(@playwright/test@1.63.0)':
     dependencies:
       '@types/node': 24.19.2
     optionalDependencies:
       '@playwright/test': 1.63.0
 
-  '@xinutec/ui-scaffold@https://codeload.github.com/xinutec/ui-harness/tar.gz/1640f9d345d481481d81b01cb9987476ee7a14fe#path:/scaffold(08be34e2dd5a76facda4a39f8ea59279)':
+  '@xinutec/ui-scaffold@https://codeload.github.com/xinutec/ui-harness/tar.gz/fc8c52cb152d8880e1adf679db0cf9f4e15099b0#path:/scaffold(08be34e2dd5a76facda4a39f8ea59279)':
     dependencies:
       '@angular/cdk': 22.2.7(@angular/common@22.2.6(@angular/core@22.2.6(@angular/compiler@22.2.6)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.2.6(@angular/compiler@22.2.6)(rxjs@7.8.2))(@angular/forms@22.2.6(@angular/common@22.2.6(@angular/core@22.2.6(@angular/compiler@22.2.6)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.2.6(@angular/compiler@22.2.6)(rxjs@7.8.2))(@angular/platform-browser@22.2.6(@angular/common@22.2.6(@angular/core@22.2.6(@angular/compiler@22.2.6)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.2.6(@angular/compiler@22.2.6)(rxjs@7.8.2)))(rxjs@7.8.2))(@angular/platform-browser@22.2.6(@angular/common@22.2.6(@angular/core@22.2.6(@angular/compiler@22.2.6)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.2.6(@angular/compiler@22.2.6)(rxjs@7.8.2)))(rxjs@7.8.2)
       '@angular/common': 22.2.6(@angular/core@22.2.6(@angular/compiler@22.2.6)(rxjs@7.8.2))(rxjs@7.8.2)
