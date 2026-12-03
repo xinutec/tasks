@@ -32,8 +32,8 @@
     "@angular/platform-browser": "^22.2.6",
     "@angular/router": "^22.2.6",
     "@fontsource/roboto": "^5.3.0",
-    "@xinutec/ui-harness": "github:xinutec/ui-harness#fc8c52cb152d8880e1adf679db0cf9f4e15099b0",
-    "@xinutec/ui-scaffold": "github:xinutec/ui-harness#fc8c52cb152d8880e1adf679db0cf9f4e15099b0&path:/scaffold",
+    "@xinutec/ui-harness": "github:xinutec/ui-harness#bd24f2007e80d5c96342ac8e07219756af01cc74",
+    "@xinutec/ui-scaffold": "github:xinutec/ui-harness#bd24f2007e80d5c96342ac8e07219756af01cc74&path:/scaffold",
     "material-icons": "^1.13.14",
     "rxjs": "~7.8.2",
     "tslib": "^2.9.1"
