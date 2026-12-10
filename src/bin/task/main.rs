@@ -139,9 +139,7 @@ async fn main() -> Result<()> {
     }
     let session = cli.session.clone().or_else(session_id);
     let client = Client {
-        http: reqwest::Client::builder()
-            .build()
-            .context("building the http client")?,
+        http: tasks::http::client().context("building the http client")?,
         base: cli
             .url
             .clone()

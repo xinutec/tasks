@@ -33,7 +33,7 @@ async fn main() -> Result<()> {
     let pool = db::connect(&cfg.database_url).await?;
     db::migrate(&pool).await?;
 
-    let http = reqwest::Client::builder().build()?;
+    let http = tasks::http::client()?;
     let bind_addr = cfg.bind_addr.clone();
     let app = routes::router(AppState::new(cfg, pool, http));
 
