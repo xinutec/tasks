@@ -12,3 +12,4 @@ frontend/src/app/build-info.ts
 .findings-*.json
 .review-routing.json
 .verify-findings.py
+.kotlin/
