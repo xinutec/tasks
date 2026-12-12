@@ -9,7 +9,7 @@ mod common;
 use chrono::{Duration, Utc};
 use sqlx::MySqlPool;
 use tasks::tasks::repo::{self, Change, NewTask};
-use tasks::tasks::types::{Actor, Assignee, AssigneeKind, Priority, Ranking, Status};
+use tasks::tasks::types::{Actor, Assignee, AssigneeKind, Priority, Ranking, Status, TaskId};
 use tasks::tasks::work;
 
 /// A session has to exist before it can hold anything: the service refuses an
@@ -20,7 +20,7 @@ async fn seen(pool: &MySqlPool) {
         .expect("recording a session");
 }
 
-async fn file(pool: &MySqlPool, subject: &str, assignee: Option<Assignee>) -> u64 {
+async fn file(pool: &MySqlPool, subject: &str, assignee: Option<Assignee>) -> TaskId {
     repo::create(
         pool,
         NewTask {

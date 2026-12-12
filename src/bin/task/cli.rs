@@ -332,13 +332,13 @@ pub(crate) struct AddArgs {
     pub(crate) unassessed: bool,
     /// Task ids this one waits for. Repeat for several.
     #[arg(long = "blocked-on")]
-    pub(crate) blocked_on: Vec<u64>,
+    pub(crate) blocked_on: Vec<TaskId>,
 
     /// Task ids this one unblocks, recorded on them once this is filed. Like
     /// `--blocked-on`, the duplicate check doesn't compare against them: a blocker
     /// resembles what it unblocks.
     #[arg(long = "blocks")]
-    pub(crate) blocks: Vec<u64>,
+    pub(crate) blocks: Vec<TaskId>,
     /// The day it has to be done by: YYYY-MM-DD.
     #[arg(long)]
     pub(crate) due: Option<NaiveDate>,
@@ -361,7 +361,7 @@ pub(crate) struct AddArgs {
     /// The filing's history records what it overruled. A check that cannot
     /// run files the task and says so.
     #[arg(long, value_delimiter = ',', num_args = 1..)]
-    pub(crate) not_duplicate_of: Vec<u64>,
+    pub(crate) not_duplicate_of: Vec<TaskId>,
     /// Kept for older habits. The check runs anyway, and if it refuses, the
     /// refusal says which ids `--not-duplicate-of` must name.
     #[arg(long, hide = true)]
@@ -417,7 +417,7 @@ pub(crate) struct EditArgs {
     /// What this task waits for; repeat for several. Replaces the set (`--unblock`
     /// clears). It may not outrank a blocker, block itself or close a loop.
     #[arg(long = "blocked-on", conflicts_with = "unblock")]
-    pub(crate) blocked_on: Vec<u64>,
+    pub(crate) blocked_on: Vec<TaskId>,
     /// It is not waiting for anything any more.
     #[arg(long)]
     pub(crate) unblock: bool,

@@ -14,6 +14,7 @@ use tasks::config::{AuthConfig, Config};
 use tasks::routes;
 use tasks::state::AppState;
 use tasks::tasks::checks::{self, Kind, Outcome, Run};
+use tasks::tasks::types::TaskId;
 use tower::ServiceExt;
 
 const TOKEN: &str = "test-agent-token";
@@ -66,7 +67,7 @@ async fn call(
 }
 
 /// A refusal of [`SUBJECT`] given to [`SESSION`], naming `matched`.
-async fn refused(pool: &MySqlPool, kind: Kind, matched: Vec<u64>) {
+async fn refused(pool: &MySqlPool, kind: Kind, matched: Vec<TaskId>) {
     checks::record(
         pool,
         SESSION,
@@ -86,7 +87,7 @@ async fn refused(pool: &MySqlPool, kind: Kind, matched: Vec<u64>) {
     .expect("recording the refusal");
 }
 
-fn filing(not_duplicate_of: &[u64]) -> Value {
+fn filing(not_duplicate_of: &[TaskId]) -> Value {
     json!({
         "subject": SUBJECT,
         "priority": "P3",
@@ -98,7 +99,7 @@ fn filing(not_duplicate_of: &[u64]) -> Value {
 #[tokio::test]
 async fn nothing_refused_means_nothing_to_overrule() {
     let app = app(common::fresh_db().await);
-    let (status, said) = call(&app, "POST", "/api/tasks", Some(filing(&[7]))).await;
+    let (status, said) = call(&app, "POST", "/api/tasks", Some(filing(&[TaskId(7)]))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
     assert!(said.to_string().contains("nothing has refused"), "{said}");
 }
@@ -112,7 +113,7 @@ async fn the_licence_carries_what_the_refusal_named() {
     let uri = format!("/api/checks/licence?subject={}", urlencode(SUBJECT));
     let (_, before) = call(&app, "GET", &uri, None).await;
     assert_eq!(before["matched"], Value::Null, "{before}");
-    refused(&pool, Kind::Filing, vec![2037, 12]).await;
+    refused(&pool, Kind::Filing, vec![TaskId(2037), TaskId(12)]).await;
     let (status, after) = call(&app, "GET", &uri, None).await;
     assert_eq!(status, StatusCode::OK, "{after}");
     assert_eq!(after["matched"], json!([12, 2037]), "{after}");
@@ -122,8 +123,8 @@ async fn the_licence_carries_what_the_refusal_named() {
 async fn an_overrule_naming_what_was_named_files_and_is_recorded() {
     let pool = common::fresh_db().await;
     let app = app(pool.clone());
-    refused(&pool, Kind::Filing, vec![2037]).await;
-    let (status, filed) = call(&app, "POST", "/api/tasks", Some(filing(&[2037]))).await;
+    refused(&pool, Kind::Filing, vec![TaskId(2037)]).await;
+    let (status, filed) = call(&app, "POST", "/api/tasks", Some(filing(&[TaskId(2037)]))).await;
     assert_eq!(status, StatusCode::OK, "{filed}");
     let id = filed["id"].as_u64().expect("an id");
     let (_, shown) = call(&app, "GET", &format!("/api/tasks/{id}"), None).await;
@@ -149,8 +150,8 @@ async fn an_overrule_naming_what_was_named_files_and_is_recorded() {
 async fn an_overrule_must_name_every_task_the_refusal_named() {
     let pool = common::fresh_db().await;
     let app = app(pool.clone());
-    refused(&pool, Kind::Filing, vec![2037, 12]).await;
-    let (status, said) = call(&app, "POST", "/api/tasks", Some(filing(&[2037]))).await;
+    refused(&pool, Kind::Filing, vec![TaskId(2037), TaskId(12)]).await;
+    let (status, said) = call(&app, "POST", "/api/tasks", Some(filing(&[TaskId(2037)]))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{said}");
     assert!(said.to_string().contains("#12"), "{said}");
     let (status, said) = call(&app, "POST", "/api/tasks", Some(filing(&[]))).await;
@@ -162,8 +163,8 @@ async fn an_overrule_must_name_every_task_the_refusal_named() {
 async fn an_exact_subject_refusal_licenses_its_overrule() {
     let pool = common::fresh_db().await;
     let app = app(pool.clone());
-    refused(&pool, Kind::Collision, vec![1206]).await;
-    let (status, filed) = call(&app, "POST", "/api/tasks", Some(filing(&[1206]))).await;
+    refused(&pool, Kind::Collision, vec![TaskId(1206)]).await;
+    let (status, filed) = call(&app, "POST", "/api/tasks", Some(filing(&[TaskId(1206)]))).await;
     assert_eq!(status, StatusCode::OK, "{filed}");
 }
 
@@ -176,22 +177,27 @@ fn urlencode(text: &str) -> String {
 /// skipping a check the service would then refuse, or running one it needn't.
 mod deciding {
     use tasks::tasks::checks::{Overrule, overrule};
+    use tasks::tasks::types::TaskId;
 
     #[test]
     fn no_flag_always_checks_even_with_a_licence() {
-        assert_eq!(overrule(false, &[], Some(&[2037])), Overrule::Check);
+        assert_eq!(overrule(false, &[], Some(&[TaskId(2037)])), Overrule::Check);
     }
 
     /// Asking to skip first time is harmless: the check runs.
     #[test]
     fn a_flag_with_nothing_refused_checks() {
-        assert_eq!(overrule(true, &[2037], None), Overrule::Check);
+        assert_eq!(overrule(true, &[TaskId(2037)], None), Overrule::Check);
     }
 
     #[test]
     fn naming_every_refused_task_skips() {
         assert_eq!(
-            overrule(true, &[12, 2037], Some(&[2037, 12])),
+            overrule(
+                true,
+                &[TaskId(12), TaskId(2037)],
+                Some(&[TaskId(2037), TaskId(12)])
+            ),
             Overrule::Skip
         );
     }
@@ -199,8 +205,8 @@ mod deciding {
     #[test]
     fn leaving_one_out_names_what_is_missing() {
         assert_eq!(
-            overrule(true, &[2037], Some(&[2037, 12])),
-            Overrule::Unnamed(vec![12])
+            overrule(true, &[TaskId(2037)], Some(&[TaskId(2037), TaskId(12)])),
+            Overrule::Unnamed(vec![TaskId(12)])
         );
     }
 
@@ -209,8 +215,8 @@ mod deciding {
     #[test]
     fn a_bare_flag_cannot_skip_a_refusal_that_named_tasks() {
         assert_eq!(
-            overrule(true, &[], Some(&[2037])),
-            Overrule::Unnamed(vec![2037])
+            overrule(true, &[], Some(&[TaskId(2037)])),
+            Overrule::Unnamed(vec![TaskId(2037)])
         );
     }
 

@@ -17,6 +17,7 @@ use tasks::session::{UserSession, create_session};
 use tasks::sessions;
 use tasks::state::AppState;
 use tasks::tasks::repo::{self, NewTask};
+use tasks::tasks::types::TaskId;
 use tasks::tasks::types::{Actor, Assignee, AssigneeKind, Ranking};
 use tower::ServiceExt;
 
@@ -646,7 +647,7 @@ mod pile {
         // pile empties by the task gaining a holder rather than by hiding.
         repo::update(
             &pool,
-            id,
+            TaskId(id),
             repo::Change {
                 status: Some(tasks::tasks::types::Status::Dropped),
                 ..Default::default()

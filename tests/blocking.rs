@@ -5,7 +5,7 @@
 mod common;
 
 use tasks::tasks::repo::{self, Change, Filter, NewTask};
-use tasks::tasks::types::{Actor, Priority, Ranking, Status};
+use tasks::tasks::types::{Actor, Priority, Ranking, Status, TaskId};
 
 fn human() -> Actor {
     Actor::Person("user".into())
@@ -25,7 +25,7 @@ fn filed(subject: &str, priority: Option<Priority>) -> NewTask {
     }
 }
 
-async fn file(pool: &sqlx::MySqlPool, subject: &str, priority: Option<Priority>) -> u64 {
+async fn file(pool: &sqlx::MySqlPool, subject: &str, priority: Option<Priority>) -> TaskId {
     repo::create(pool, filed(subject, priority), &human())
         .await
         .expect("filing")
@@ -34,8 +34,8 @@ async fn file(pool: &sqlx::MySqlPool, subject: &str, priority: Option<Priority>)
 
 async fn block(
     pool: &sqlx::MySqlPool,
-    id: u64,
-    on: &[u64],
+    id: TaskId,
+    on: &[TaskId],
 ) -> std::result::Result<(), tasks::error::AppError> {
     repo::update(
         pool,
@@ -52,7 +52,7 @@ async fn block(
 
 async fn rank(
     pool: &sqlx::MySqlPool,
-    id: u64,
+    id: TaskId,
     p: Priority,
 ) -> std::result::Result<(), tasks::error::AppError> {
     repo::update(
@@ -246,7 +246,7 @@ async fn a_blocker_that_does_not_exist_is_named_rather_than_a_500() {
     let pool = common::fresh_db().await;
     let id = file(&pool, "waits for a ghost", None).await;
     let msg = refusal(
-        block(&pool, id, &[999_999])
+        block(&pool, id, &[TaskId(999_999)])
             .await
             .expect_err("a nonexistent blocker was accepted"),
     );
@@ -344,7 +344,7 @@ mod deadlines {
 
     async fn due(
         pool: &sqlx::MySqlPool,
-        id: u64,
+        id: TaskId,
         days: i64,
     ) -> std::result::Result<(), tasks::error::AppError> {
         repo::update(
@@ -477,7 +477,7 @@ mod deadlines {
         let dated = file(&pool, "ranked P4, due in three months", Some(Priority::P4)).await;
         due(&pool, dated, 90).await.expect("setting");
 
-        let order: Vec<u64> = repo::list(&pool, &Filter::default())
+        let order: Vec<TaskId> = repo::list(&pool, &Filter::default())
             .await
             .expect("listing")
             .into_iter()
@@ -500,7 +500,7 @@ mod escalation {
 
     async fn due_in(
         pool: &sqlx::MySqlPool,
-        id: u64,
+        id: TaskId,
         days: i64,
     ) -> std::result::Result<(), tasks::error::AppError> {
         let day = (Utc::now() + Duration::days(days)).date_naive();
@@ -517,7 +517,7 @@ mod escalation {
         .map(|_| ())
     }
 
-    async fn one(pool: &sqlx::MySqlPool, id: u64) -> tasks::tasks::types::Task {
+    async fn one(pool: &sqlx::MySqlPool, id: TaskId) -> tasks::tasks::types::Task {
         repo::list(pool, &Filter::default())
             .await
             .expect("listing")
@@ -594,7 +594,7 @@ mod escalation {
         .await;
         due_in(&pool, soon, 2).await.expect("setting");
 
-        let order: Vec<u64> = repo::list(&pool, &Filter::default())
+        let order: Vec<TaskId> = repo::list(&pool, &Filter::default())
             .await
             .expect("listing")
             .into_iter()

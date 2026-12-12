@@ -9,13 +9,13 @@
 mod common;
 
 use tasks::tasks::repo::{self, Change, NewTask};
-use tasks::tasks::types::{Actor, Priority, Ranking};
+use tasks::tasks::types::{Actor, Priority, Ranking, TaskId};
 
 fn human() -> Actor {
     Actor::Person("user".into())
 }
 
-async fn file(pool: &sqlx::MySqlPool, body: &str) -> u64 {
+async fn file(pool: &sqlx::MySqlPool, body: &str) -> TaskId {
     repo::create(
         pool,
         NewTask {
@@ -55,7 +55,7 @@ fn refusal(e: tasks::error::AppError) -> String {
     }
 }
 
-async fn stored(pool: &sqlx::MySqlPool, id: u64) -> String {
+async fn stored(pool: &sqlx::MySqlPool, id: TaskId) -> String {
     repo::get(pool, id)
         .await
         .expect("reading")

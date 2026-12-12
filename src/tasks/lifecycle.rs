@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::MySqlPool;
 
 use crate::error::AppError;
-use crate::tasks::types::{Actor, Moved, Status};
+use crate::tasks::types::{Actor, EventId, Moved, Status, TaskId};
 
 type Result<T> = std::result::Result<T, AppError>;
 
@@ -20,7 +20,7 @@ pub const RECENT: i64 = 24 * 60 * 60;
 /// A task the filer closed recently, named by what they are filing now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Closed {
-    pub id: u64,
+    pub id: TaskId,
     pub status: Status,
     /// When the filer closed it.
     pub at: DateTime<Utc>,
@@ -28,14 +28,14 @@ pub struct Closed {
 
 /// The ids a text names as `#<digits>`, in order, each once. A bare number is
 /// as often a count or a port.
-pub fn mentioned(text: &str) -> Vec<u64> {
+pub fn mentioned(text: &str) -> Vec<TaskId> {
     let mut seen = BTreeSet::new();
     let mut ids = Vec::new();
     let mut rest = text;
     while let Some(at) = rest.find('#') {
         rest = &rest[at + 1..];
         let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        if let Ok(id) = rest[..digits].parse::<u64>()
+        if let Ok(id) = rest[..digits].parse::<TaskId>()
             && seen.insert(id)
         {
             ids.push(id);
@@ -53,7 +53,7 @@ struct Row {
 /// The tasks among `ids` that `actor` closed within [`RECENT`], by the last
 /// status change: if somebody reopened and reclosed it, it is theirs now. Read
 /// from columns, never `task_events.detail`, which is prose.
-pub async fn closed_by(pool: &MySqlPool, actor: &Actor, ids: &[u64]) -> Result<Vec<Closed>> {
+pub async fn closed_by(pool: &MySqlPool, actor: &Actor, ids: &[TaskId]) -> Result<Vec<Closed>> {
     let mut closed = Vec::new();
     for &id in ids {
         let row: Option<Row> = sqlx::query_as(
@@ -86,7 +86,7 @@ pub async fn closed_by(pool: &MySqlPool, actor: &Actor, ids: &[u64]) -> Result<V
 
 #[derive(sqlx::FromRow)]
 struct Written {
-    id: u64,
+    id: EventId,
     kind: String,
     at: NaiveDateTime,
 }
@@ -95,7 +95,7 @@ struct Written {
 /// since its previous status change (or its filing). A body still describing
 /// the problem under a done status misleads the next reader and the duplicate
 /// check. Call only right after a close.
-pub async fn unwritten(pool: &MySqlPool, id: u64) -> Result<Option<DateTime<Utc>>> {
+pub async fn unwritten(pool: &MySqlPool, id: TaskId) -> Result<Option<DateTime<Utc>>> {
     let last: Option<Written> = sqlx::query_as(
         "SELECT id, kind, at FROM task_events \
          WHERE task_id = ? AND kind IN ('created', 'edited') ORDER BY id DESC LIMIT 1",
@@ -108,7 +108,7 @@ pub async fn unwritten(pool: &MySqlPool, id: u64) -> Result<Option<DateTime<Utc>
         return Ok(None);
     };
     // The status event before the close.
-    let moved: Option<(u64,)> = sqlx::query_as(
+    let moved: Option<(EventId,)> = sqlx::query_as(
         "SELECT id FROM task_events WHERE task_id = ? AND kind = 'status' \
          ORDER BY id DESC LIMIT 1 OFFSET 1",
     )
@@ -134,7 +134,7 @@ fn ago(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
 }
 
 /// What a close is told when it rewrote nothing.
-pub fn rewrite_hint(id: u64, written: DateTime<Utc>, now: DateTime<Utc>) -> String {
+pub fn rewrite_hint(id: TaskId, written: DateTime<Utc>, now: DateTime<Utc>) -> String {
     format!(
         "#{id}'s text was last written {}, before this work. Closing is a rewrite: \
          `task edit {id} --body -` to say what was found.",
@@ -144,7 +144,7 @@ pub fn rewrite_hint(id: u64, written: DateTime<Utc>, now: DateTime<Utc>) -> Stri
 
 /// What a filing is told about a task its filer closed. It gives both halves of
 /// the remedy, since the new task has already landed.
-pub fn reopen_hint(closed: &Closed, filed: u64, now: DateTime<Utc>) -> String {
+pub fn reopen_hint(closed: &Closed, filed: TaskId, now: DateTime<Utc>) -> String {
     let ago = ago(closed.at, now);
     let id = closed.id;
     format!(

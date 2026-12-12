@@ -5,7 +5,7 @@
 //! that comes back undone. That case is refused, not warned about: it is rare,
 //! so the flag still means something.
 
-use crate::tasks::types::Revision;
+use crate::tasks::types::{Revision, TaskId};
 
 /// Only someone else's edit needs `--anyway`; your own is yours to put back.
 pub fn needs_saying(was: &Revision) -> bool {
@@ -14,7 +14,7 @@ pub fn needs_saying(was: &Revision) -> bool {
 
 /// The refusal. It carries the date: a collision seconds old and an edit from
 /// last week call for different decisions.
-pub fn refusal(was: &Revision, id: u64) -> String {
+pub fn refusal(was: &Revision, id: TaskId) -> String {
     format!(
         "the last edit to #{id} was {}'s, not yours, made {}. Restoring would revert \
          THEIR edit — undo puts back the one version this task keeps, whoever displaced it, \

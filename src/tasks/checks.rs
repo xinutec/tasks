@@ -10,6 +10,7 @@ use sqlx::{MySqlConnection, MySqlPool};
 
 use crate::error::AppError;
 use crate::tasks::repo::parse_ids;
+use crate::tasks::types::TaskId;
 use crate::wire::RequiredKeys;
 
 type Result<T> = std::result::Result<T, AppError>;
@@ -70,7 +71,7 @@ pub struct Run {
     pub kind: Kind,
     /// The task whose body was read. Absent on a filing check.
     #[serde(default)]
-    pub task_id: Option<u64>,
+    pub task_id: Option<TaskId>,
     pub input_chars: u32,
     /// What crossed the sampler, on a density read.
     #[serde(default)]
@@ -83,7 +84,7 @@ pub struct Run {
     pub subject_key: Option<String>,
     /// The tasks a filing check named. Empty on every other run.
     #[serde(default)]
-    pub matched: Vec<u64>,
+    pub matched: Vec<TaskId>,
     /// What a density read said, verbatim, sent with the run (not a second call
     /// that could fail). Absent on a quiet read, which [`record`] takes as clearing
     /// the finding.
@@ -204,14 +205,14 @@ pub fn outcome(said: &anyhow::Result<String>, spoke: bool) -> Outcome {
 pub struct Ran {
     pub ran_at: DateTime<Utc>,
     pub kind: Kind,
-    pub task_id: Option<u64>,
+    pub task_id: Option<TaskId>,
     pub input_chars: u32,
     pub accreted: Option<u32>,
     pub elapsed_ms: u32,
     pub outcome: Outcome,
     /// What a filing check named; see [`Run::matched`].
     #[serde(default)]
-    pub matched: Vec<u64>,
+    pub matched: Vec<TaskId>,
 }
 
 impl Kind {
@@ -244,7 +245,7 @@ pub async fn recent(pool: &MySqlPool, days: u32) -> Result<Vec<Ran>> {
     struct Row {
         ran_at: chrono::NaiveDateTime,
         kind: String,
-        task_id: Option<u64>,
+        task_id: Option<TaskId>,
         input_chars: u32,
         accreted: Option<u32>,
         elapsed_ms: u32,
@@ -340,7 +341,11 @@ const LICENCE: i64 = 1800;
 /// What this session's latest refusal of `subject` named, if within
 /// `LICENCE`: the tasks an override must name. Per subject, never a licence
 /// for the next filing.
-pub async fn licence(pool: &MySqlPool, session: &str, subject: &str) -> Result<Option<Vec<u64>>> {
+pub async fn licence(
+    pool: &MySqlPool,
+    session: &str,
+    subject: &str,
+) -> Result<Option<Vec<TaskId>>> {
     let key = subject_key(subject);
     let found: Option<(u64, Option<String>)> = sqlx::query_as(
         "SELECT r.id, (SELECT GROUP_CONCAT(m.task_id ORDER BY m.task_id) FROM check_match m \
@@ -368,17 +373,17 @@ pub enum Overrule {
     /// The override names every task the refusal named.
     Skip,
     /// The refusal also named these.
-    Unnamed(Vec<u64>),
+    Unnamed(Vec<TaskId>),
 }
 
 /// Decide [`Overrule`] from whether a skip was asked, the ids it names, and the
 /// tasks this session's latest refusal of the subject named ([`licence`]). The
 /// service applies the same rule on the POST.
-pub fn overrule(asked: bool, named: &[u64], licence: Option<&[u64]>) -> Overrule {
+pub fn overrule(asked: bool, named: &[TaskId], licence: Option<&[TaskId]>) -> Overrule {
     let Some(refused) = licence.filter(|_| asked) else {
         return Overrule::Check;
     };
-    let missing: Vec<u64> = refused
+    let missing: Vec<TaskId> = refused
         .iter()
         .copied()
         .filter(|id| !named.contains(id))
@@ -392,11 +397,11 @@ pub fn overrule(asked: bool, named: &[u64], licence: Option<&[u64]>) -> Overrule
 /// `GET /api/checks/licence`: `None` when nothing refused this subject, so the check runs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Licence {
-    pub matched: Option<Vec<u64>>,
+    pub matched: Option<Vec<TaskId>>,
 }
 
 /// When an override leaves out a task the refusal named.
-pub fn unnamed(missing: &[u64]) -> String {
+pub fn unnamed(missing: &[TaskId]) -> String {
     let ids: Vec<String> = missing.iter().map(|id| format!("#{id}")).collect();
     format!(
         "NOT FILED — the refusal of this subject named {}, and this override does not. \
@@ -405,7 +410,7 @@ pub fn unnamed(missing: &[u64]) -> String {
         ids.join(" and "),
         missing
             .iter()
-            .map(u64::to_string)
+            .map(TaskId::to_string)
             .collect::<Vec<_>>()
             .join(","),
     )

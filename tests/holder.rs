@@ -132,7 +132,7 @@ fn nothing_known_at_all_is_still_a_refusal() {
 mod who_it_lands_on {
     use chrono::Utc;
     use tasks::tasks::repo::{Change, inferred_holder};
-    use tasks::tasks::types::{Actor, Assignee, AssigneeKind, Status, Task};
+    use tasks::tasks::types::{Actor, Assignee, AssigneeKind, Status, Task, TaskId};
 
     const ME: &str = "2be586d6-c868-4717-8364-7b5b8610abe5";
     const SOMEBODY_ELSE: &str = "7c0202eb-080b-40a5-a654-8758b4ca723e";
@@ -147,7 +147,7 @@ mod who_it_lands_on {
 
     fn task(status: Status, assignee: Assignee) -> Task {
         Task {
-            id: 1,
+            id: TaskId(1),
             subject: "a task".into(),
             status,
             priority: None,

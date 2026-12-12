@@ -6,24 +6,24 @@
 
 use std::time::Duration;
 
-use crate::tasks::types::Status;
+use crate::tasks::types::{Status, TaskId};
 
 /// Whether the wait is over, and how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     /// Still blocked, on these, in the order named.
-    Waiting(Vec<u64>),
+    Waiting(Vec<TaskId>),
     /// Every blocker done: the only ending that means *carry on*.
     Done,
     /// All closed, but these were dropped, not done: the fix did not happen, so
     /// the session must not carry on as if it had.
-    Dropped(Vec<u64>),
+    Dropped(Vec<TaskId>),
 }
 
 /// Uses [`Status::is_open`], not `== Status::Open`: a blocker in `doing` is
 /// still a blocker, and the obvious comparison ends the wait when the fix starts.
-pub fn verdict(blockers: &[(u64, Status)]) -> Verdict {
-    let open: Vec<u64> = blockers
+pub fn verdict(blockers: &[(TaskId, Status)]) -> Verdict {
+    let open: Vec<TaskId> = blockers
         .iter()
         .filter(|(_, status)| status.is_open())
         .map(|(id, _)| *id)
@@ -31,7 +31,7 @@ pub fn verdict(blockers: &[(u64, Status)]) -> Verdict {
     if !open.is_empty() {
         return Verdict::Waiting(open);
     }
-    let dropped: Vec<u64> = blockers
+    let dropped: Vec<TaskId> = blockers
         .iter()
         .filter(|(_, status)| *status == Status::Dropped)
         .map(|(id, _)| *id)
@@ -56,7 +56,7 @@ pub fn interval(waited: Duration) -> Duration {
 
 /// What the returning session reads. It names the ids: after days away, the
 /// number is what reconnects the wake to the work.
-pub fn said(verdict: &Verdict, asked: &[u64]) -> String {
+pub fn said(verdict: &Verdict, asked: &[TaskId]) -> String {
     match verdict {
         Verdict::Done => format!("{} closed — carry on.", list(asked)),
         // One id is named once: twice reads as two tasks.
@@ -82,7 +82,7 @@ pub fn said(verdict: &Verdict, asked: &[u64]) -> String {
 }
 
 /// Task numbers as somebody would say them: one, or `a, b and c`.
-fn list(ids: &[u64]) -> String {
+fn list(ids: &[TaskId]) -> String {
     let said: Vec<String> = ids.iter().map(|id| format!("#{id}")).collect();
     match said.split_last() {
         None => "nothing".to_string(),

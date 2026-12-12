@@ -11,6 +11,8 @@
 //! [`RUBRIC`] asks for density, never brevity: told to compress, a model drops
 //! the numbers and keeps the prose.
 
+use crate::tasks::types::TaskId;
+
 /// Growth since the body last shrank before a model is asked: about two
 /// ordinary additions, from the distribution of edits.
 pub const SAMPLER: usize = 3_000;
@@ -37,7 +39,7 @@ SUPERSESSION, not verbosity.";
 const FINE: &str = "DENSE";
 
 /// What is put to the model, and what it may answer.
-pub fn prompt(id: u64, accreted: usize, body: &str) -> String {
+pub fn prompt(id: TaskId, accreted: usize, body: &str) -> String {
     format!(
         "The body of task #{id} in a shared tracker has grown {accreted} characters since \
          anybody last rewrote it. Several conversations add to these, none of them reading \
@@ -64,7 +66,7 @@ pub fn prompt(id: u64, accreted: usize, body: &str) -> String {
 
 /// What to print, if anything. At most four findings, never cut mid-line; an
 /// unreadable answer prints nothing.
-pub fn advice(said: &str, id: u64) -> Option<String> {
+pub fn advice(said: &str, id: TaskId) -> Option<String> {
     let said = said.trim();
     if said.is_empty() || said.eq_ignore_ascii_case(FINE) {
         return None;

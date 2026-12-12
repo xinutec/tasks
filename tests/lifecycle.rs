@@ -13,7 +13,7 @@ use tower::ServiceExt;
 
 use tasks::tasks::lifecycle::{self, mentioned};
 use tasks::tasks::repo::{self, Change, NewTask};
-use tasks::tasks::types::{Actor, Priority, Ranking, Status};
+use tasks::tasks::types::{Actor, Priority, Ranking, Status, TaskId};
 
 fn filer() -> Actor {
     Actor::Person("user".into())
@@ -23,7 +23,7 @@ fn other() -> Actor {
     Actor::Person("someone-else".into())
 }
 
-async fn file(pool: &sqlx::MySqlPool, subject: &str) -> u64 {
+async fn file(pool: &sqlx::MySqlPool, subject: &str) -> TaskId {
     repo::create(
         pool,
         NewTask {
@@ -44,7 +44,7 @@ async fn file(pool: &sqlx::MySqlPool, subject: &str) -> u64 {
     .id
 }
 
-async fn set(pool: &sqlx::MySqlPool, id: u64, status: Status, by: &Actor) {
+async fn set(pool: &sqlx::MySqlPool, id: TaskId, status: Status, by: &Actor) {
     repo::update(
         pool,
         id,
@@ -58,7 +58,7 @@ async fn set(pool: &sqlx::MySqlPool, id: u64, status: Status, by: &Actor) {
     .expect("changing status");
 }
 
-async fn named(pool: &sqlx::MySqlPool, id: u64) -> Vec<u64> {
+async fn named(pool: &sqlx::MySqlPool, id: TaskId) -> Vec<TaskId> {
     lifecycle::closed_by(pool, &filer(), &[id])
         .await
         .expect("looking")
@@ -71,7 +71,7 @@ async fn named(pool: &sqlx::MySqlPool, id: u64) -> Vec<u64> {
 fn only_the_hashed_spelling_is_a_reference() {
     // `## Why` is a heading and 8080 a port; `#89` twice is one reference.
     let text = "## Why\ncontinues #89 (see #1635, and #89 again) on port 8080. #x #";
-    assert_eq!(mentioned(text), vec![89, 1635]);
+    assert_eq!(mentioned(text), vec![TaskId(89), TaskId(1635)]);
 }
 
 #[tokio::test]
@@ -85,7 +85,7 @@ async fn a_task_the_filer_just_closed_is_named() {
     let found = lifecycle::closed_by(&pool, &filer(), &[done, dropped])
         .await
         .expect("looking");
-    let statuses: Vec<(u64, Status)> = found.iter().map(|c| (c.id, c.status)).collect();
+    let statuses: Vec<(TaskId, Status)> = found.iter().map(|c| (c.id, c.status)).collect();
     assert_eq!(
         statuses,
         vec![(done, Status::Done), (dropped, Status::Dropped)]
@@ -135,7 +135,7 @@ async fn a_close_older_than_a_day_is_not_named() {
 #[tokio::test]
 async fn an_id_that_does_not_exist_is_not_named() {
     let pool = common::fresh_db().await;
-    assert!(named(&pool, 999_999).await.is_empty());
+    assert!(named(&pool, TaskId(999_999)).await.is_empty());
 }
 
 #[test]
@@ -144,17 +144,17 @@ fn the_hint_names_both_halves_of_the_remedy() {
         .unwrap()
         .to_utc();
     let closed = lifecycle::Closed {
-        id: 89,
+        id: TaskId(89),
         status: Status::Done,
         at,
     };
     let later = at + chrono::Duration::minutes(40);
     assert_eq!(
-        lifecycle::reopen_hint(&closed, 1700, later),
+        lifecycle::reopen_hint(&closed, TaskId(1700), later),
         "#89 was closed (done) by you 40 min ago. If this continues it: \
          `task reopen 89` and `task drop 1700 --reason \"continues #89\"`."
     );
-    let hint = lifecycle::reopen_hint(&closed, 1700, at + chrono::Duration::minutes(150));
+    let hint = lifecycle::reopen_hint(&closed, TaskId(1700), at + chrono::Duration::minutes(150));
     assert!(hint.contains("by you 2 h ago"), "{hint}");
 }
 
@@ -166,13 +166,13 @@ fn the_hint_survives_a_caller_that_keeps_one_line() {
         .unwrap()
         .to_utc();
     let closed = lifecycle::Closed {
-        id: 89,
+        id: TaskId(89),
         status: Status::Done,
         at,
     };
     let said = lifecycle::on_the_line(
         "- [ ] #1700 the next bug  (memview)".into(),
-        [lifecycle::reopen_hint(&closed, 1700, at)],
+        [lifecycle::reopen_hint(&closed, TaskId(1700), at)],
     );
     assert_eq!(said.lines().count(), 1, "{said}");
     assert!(said.starts_with("- [ ] #1700"), "{said}");
@@ -272,7 +272,7 @@ fn first_closed_is_absent(filed: &serde_json::Value) -> bool {
 
 async fn change(
     pool: &sqlx::MySqlPool,
-    id: u64,
+    id: TaskId,
     change: Change,
 ) -> Option<chrono::DateTime<chrono::Utc>> {
     repo::update(pool, id, change, &filer())
@@ -372,7 +372,7 @@ fn the_rewrite_hint_says_how_long_the_text_has_stood() {
         .unwrap()
         .to_utc();
     assert_eq!(
-        lifecycle::rewrite_hint(89, at, at + chrono::Duration::days(3)),
+        lifecycle::rewrite_hint(TaskId(89), at, at + chrono::Duration::days(3)),
         "#89's text was last written 3 days ago, before this work. Closing is a rewrite: \
          `task edit 89 --body -` to say what was found."
     );

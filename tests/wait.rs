@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use tasks::tasks::types::Status;
+use tasks::tasks::types::{Status, TaskId};
 use tasks::tasks::wait::{self, Verdict};
 
 /// The bug this exists to prevent, and it is one line of shell away from
@@ -13,23 +13,23 @@ use tasks::tasks::wait::{self, Verdict};
 #[test]
 fn a_blocker_being_worked_on_is_still_a_blocker() {
     assert_eq!(
-        wait::verdict(&[(1350, Status::Doing)]),
-        Verdict::Waiting(vec![1350])
+        wait::verdict(&[(TaskId(1350), Status::Doing)]),
+        Verdict::Waiting(vec![TaskId(1350)])
     );
 }
 
 #[test]
 fn an_open_blocker_keeps_the_wait_going() {
     assert_eq!(
-        wait::verdict(&[(884, Status::Done), (1350, Status::Open)]),
-        Verdict::Waiting(vec![1350])
+        wait::verdict(&[(TaskId(884), Status::Done), (TaskId(1350), Status::Open)]),
+        Verdict::Waiting(vec![TaskId(1350)])
     );
 }
 
 #[test]
 fn every_blocker_finished_ends_the_wait() {
     assert_eq!(
-        wait::verdict(&[(884, Status::Done), (1350, Status::Done)]),
+        wait::verdict(&[(TaskId(884), Status::Done), (TaskId(1350), Status::Done)]),
         Verdict::Done
     );
 }
@@ -39,8 +39,8 @@ fn every_blocker_finished_ends_the_wait() {
 #[test]
 fn a_dropped_blocker_ends_the_wait_but_not_as_done() {
     assert_eq!(
-        wait::verdict(&[(1350, Status::Dropped)]),
-        Verdict::Dropped(vec![1350])
+        wait::verdict(&[(TaskId(1350), Status::Dropped)]),
+        Verdict::Dropped(vec![TaskId(1350)])
     );
 }
 
@@ -48,11 +48,11 @@ fn a_dropped_blocker_ends_the_wait_but_not_as_done() {
 fn one_dropped_among_finished_ones_still_names_itself() {
     assert_eq!(
         wait::verdict(&[
-            (884, Status::Done),
-            (1350, Status::Dropped),
-            (1351, Status::Done),
+            (TaskId(884), Status::Done),
+            (TaskId(1350), Status::Dropped),
+            (TaskId(1351), Status::Done),
         ]),
-        Verdict::Dropped(vec![1350])
+        Verdict::Dropped(vec![TaskId(1350)])
     );
 }
 
@@ -62,11 +62,11 @@ fn one_dropped_among_finished_ones_still_names_itself() {
 fn waiting_names_all_the_outstanding_ones() {
     assert_eq!(
         wait::verdict(&[
-            (884, Status::Open),
-            (1350, Status::Done),
-            (1351, Status::Doing),
+            (TaskId(884), Status::Open),
+            (TaskId(1350), Status::Done),
+            (TaskId(1351), Status::Doing),
         ]),
-        Verdict::Waiting(vec![884, 1351])
+        Verdict::Waiting(vec![TaskId(884), TaskId(1351)])
     );
 }
 
@@ -99,10 +99,10 @@ fn the_poll_is_eager_at_first_and_lazy_afterwards() {
 /// What the woken session reads: which task, and how it ended.
 #[test]
 fn the_verdict_says_which_task_and_how_it_ended() {
-    let said = wait::said(&Verdict::Done, &[1350]);
+    let said = wait::said(&Verdict::Done, &[TaskId(1350)]);
     assert!(said.contains("1350"), "the id is missing: {said}");
 
-    let said = wait::said(&Verdict::Dropped(vec![1350]), &[1350]);
+    let said = wait::said(&Verdict::Dropped(vec![TaskId(1350)]), &[TaskId(1350)]);
     assert!(said.contains("1350"), "the id is missing: {said}");
     assert!(
         said.contains("dropped"),
@@ -117,13 +117,19 @@ fn the_verdict_says_which_task_and_how_it_ended() {
     );
 
     // With more than one there are two facts, and both belong in the sentence.
-    let said = wait::said(&Verdict::Dropped(vec![1350]), &[884, 1350]);
+    let said = wait::said(
+        &Verdict::Dropped(vec![TaskId(1350)]),
+        &[TaskId(884), TaskId(1350)],
+    );
     assert!(
         said.contains("884") && said.contains("1350"),
         "a mixed ending must say what closed and what was dropped: {said}"
     );
 
-    let said = wait::said(&Verdict::Waiting(vec![884, 1351]), &[884, 1350, 1351]);
+    let said = wait::said(
+        &Verdict::Waiting(vec![TaskId(884), TaskId(1351)]),
+        &[TaskId(884), TaskId(1350), TaskId(1351)],
+    );
     assert!(
         said.contains("884") && said.contains("1351"),
         "giving up must name what is still open: {said}"

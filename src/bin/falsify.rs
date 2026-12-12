@@ -15,10 +15,11 @@ use clap::Parser;
 use serde::Deserialize;
 
 use tasks::tasks::findings::{Finding, Kind, Verdict, falsify};
+use tasks::tasks::types::TaskId;
 
 #[derive(Deserialize)]
 struct Raw {
-    id: i64,
+    id: TaskId,
     kind: String,
     quote_problem: Option<String>,
     quote_resolving: Option<String>,

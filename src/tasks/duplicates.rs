@@ -8,9 +8,11 @@
 //! [`same_subject`] is exact; [`prompt`] is the guess. A closed match's remedy
 //! is `task reopen` ([`reopen_instead`]).
 
+use crate::tasks::types::TaskId;
+
 /// The open task with this exact subject, ignoring case and surrounding space
 /// (what a second attempt at one filing varies by).
-pub fn same_subject(subject: &str, corpus: &[(u64, String)]) -> Option<u64> {
+pub fn same_subject(subject: &str, corpus: &[(TaskId, String)]) -> Option<TaskId> {
     let want = subject.trim();
     corpus
         .iter()
@@ -20,7 +22,7 @@ pub fn same_subject(subject: &str, corpus: &[(u64, String)]) -> Option<u64> {
 
 /// Names all three ways out: usually it is an update (`task edit`), and the
 /// override is spelled in full.
-pub fn collision(already: u64) -> String {
+pub fn collision(already: TaskId) -> String {
     format!(
         "NOT FILED — #{already} is already open with this exact subject. \
          `task show {already}` to read it, `task edit {already}` if this is an update to it, \
@@ -30,7 +32,7 @@ pub fn collision(already: u64) -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Match {
-    pub id: u64,
+    pub id: TaskId,
     /// Its one clause about what the two share, printed as given.
     pub why: String,
 }
@@ -41,7 +43,11 @@ const MOST: usize = 3;
 /// The open list without either end of an edge the filing declares: a blocker
 /// resembles what it unblocks by construction, so the model would condemn the
 /// very relationship that proves they differ. [`same_subject`] still sees all.
-pub fn edged(corpus: &[(u64, String)], waiting_on: &[u64], unblocks: &[u64]) -> Vec<(u64, String)> {
+pub fn edged(
+    corpus: &[(TaskId, String)],
+    waiting_on: &[TaskId],
+    unblocks: &[TaskId],
+) -> Vec<(TaskId, String)> {
     corpus
         .iter()
         .filter(|(id, _)| !waiting_on.contains(id) && !unblocks.contains(id))
@@ -51,7 +57,7 @@ pub fn edged(corpus: &[(u64, String)], waiting_on: &[u64], unblocks: &[u64]) -> 
 
 /// What the model is asked. Saying what is not a duplicate does most of the
 /// work: asked about "similar", a model returns everything in the repository.
-pub fn prompt(subject: &str, corpus: &[(u64, String)], settled: bool) -> String {
+pub fn prompt(subject: &str, corpus: &[(TaskId, String)], settled: bool) -> String {
     let lines: String = corpus
         .iter()
         .map(|(id, subject)| format!("{id} | {subject}\n"))
@@ -82,7 +88,7 @@ pub fn prompt(subject: &str, corpus: &[(u64, String)], settled: bool) -> String 
 /// The matches in a model's answer. Unparseable lines are dropped, and so is
 /// any id not on the list it was shown: a hallucinated number must not block
 /// work.
-pub fn parse(said: &str, corpus: &[(u64, String)]) -> Vec<Match> {
+pub fn parse(said: &str, corpus: &[(TaskId, String)]) -> Vec<Match> {
     let mut found: Vec<Match> = Vec::new();
     for line in said.lines() {
         let line = line.trim();
@@ -128,7 +134,7 @@ fn one(line: &str) -> Option<Match> {
     let line = ordinal(line);
     let line = line.strip_prefix('#').unwrap_or(line);
     let digits: String = line.chars().take_while(char::is_ascii_digit).collect();
-    let id: u64 = digits.parse().ok()?;
+    let id: TaskId = digits.parse().ok()?;
     let rest = line[digits.len()..].trim();
     let why = rest
         .trim_start_matches(['-', '—', '–', ':'])
@@ -142,7 +148,7 @@ fn one(line: &str) -> Option<Match> {
 /// model thinks so* opens the task; one told *this is a duplicate* checks
 /// nothing), spells the override, and when the filer holds the match, says to
 /// hand that task on instead of filing a second.
-pub fn refusal(found: &[Match], open: &[(u64, String)], mine: &[u64]) -> String {
+pub fn refusal(found: &[Match], open: &[(TaskId, String)], mine: &[TaskId]) -> String {
     let mut out = String::new();
     for one in found {
         out.push_str(&format!("  #{:<4} {}\n", one.id, one.why));
@@ -153,7 +159,7 @@ pub fn refusal(found: &[Match], open: &[(u64, String)], mine: &[u64]) -> String 
             Some((id, subject)) => format!("#{id} ({subject})"),
             None => format!("#{}", one.id),
         });
-    let held: Vec<u64> = found
+    let held: Vec<TaskId> = found
         .iter()
         .map(|one| one.id)
         .filter(|id| mine.contains(id))
@@ -188,12 +194,12 @@ fn either(named: impl Iterator<Item = String>) -> String {
 }
 
 /// Every id, as `--not-duplicate-of` takes them.
-fn ids(all: impl Iterator<Item = u64>) -> String {
+fn ids(all: impl Iterator<Item = TaskId>) -> String {
     all.map(|id| id.to_string()).collect::<Vec<_>>().join(",")
 }
 
 /// The id a remedy can be spelled with, when there is exactly one.
-fn only(mut ids: impl ExactSizeIterator<Item = u64>) -> String {
+fn only(mut ids: impl ExactSizeIterator<Item = TaskId>) -> String {
     match (ids.len(), ids.next()) {
         (1, Some(id)) => id.to_string(),
         _ => "<id>".to_string(),
@@ -204,7 +210,7 @@ fn only(mut ids: impl ExactSizeIterator<Item = u64>) -> String {
 /// that came back is reopened, while refiling a dropped one repeats a decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settled {
-    pub id: u64,
+    pub id: TaskId,
     pub subject: String,
     /// Closed without being done ([`Status::Dropped`]).
     ///

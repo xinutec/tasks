@@ -177,11 +177,11 @@ async fn filing_a_whole_task_still_works() {
 /// typed responses; a missing `#[serde(default)]` breaks this.
 mod a_response_comes_back_as_itself {
     use chrono::Utc;
-    use tasks::tasks::types::{Assignee, AssigneeKind, Status, Task};
+    use tasks::tasks::types::{Assignee, AssigneeKind, Status, Task, TaskId};
 
     fn bare() -> Task {
         Task {
-            id: 7,
+            id: TaskId(7),
             subject: "nothing optional is set".into(),
             status: Status::Open,
             priority: None,
@@ -212,7 +212,7 @@ mod a_response_comes_back_as_itself {
         assert!(!json.contains("priority"), "{json}");
         assert!(!json.contains("closed_at"), "{json}");
         let back: Task = serde_json::from_str(&json).expect("deserialises");
-        assert_eq!(back.id, 7);
+        assert_eq!(back.id, TaskId(7));
         assert_eq!(back.priority, None);
         assert_eq!(back.assignee.kind, AssigneeKind::Nobody);
     }

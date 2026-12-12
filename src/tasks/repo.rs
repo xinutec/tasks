@@ -7,8 +7,8 @@ use sqlx::{MySql, MySqlPool, QueryBuilder, Transaction};
 
 use crate::error::AppError;
 use crate::tasks::types::{
-    Actor, Assignee, AssigneeKind, Event, MAX_SUBJECT, Moved, Priority, Ranking, Replaced,
-    Revision, Status, Task, TaskDetail, Updated,
+    Actor, Assignee, AssigneeKind, Event, EventId, MAX_SUBJECT, Moved, Priority, Ranking, Replaced,
+    Revision, Status, Task, TaskDetail, TaskId, Updated,
 };
 use crate::{body_shown, due_soon, still_open};
 
@@ -48,7 +48,7 @@ impl Filter {
 /// A task row joined to the name of whichever session holds it.
 #[derive(sqlx::FromRow)]
 struct Row {
-    id: u64,
+    id: TaskId,
     subject: String,
     status: Status,
     priority: Option<Priority>,
@@ -229,7 +229,7 @@ pub async fn list(pool: &MySqlPool, filter: &Filter) -> Result<Vec<Task>> {
 }
 
 /// One task with prose and history, or `None`.
-pub async fn get(pool: &MySqlPool, id: u64) -> Result<Option<TaskDetail>> {
+pub async fn get(pool: &MySqlPool, id: TaskId) -> Result<Option<TaskDetail>> {
     let row: Option<Row> = sqlx::query_as(select!(" WHERE t.id = ?"))
         .bind(id)
         .fetch_optional(pool)
@@ -281,7 +281,7 @@ struct EventRow {
 /// (who to hand the next thing to); the detail was rendered at write time and
 /// keeps the names of then. Resolving at write time would print raw ids for
 /// sessions not yet named.
-pub async fn events(pool: &MySqlPool, id: u64) -> Result<Vec<Event>> {
+pub async fn events(pool: &MySqlPool, id: TaskId) -> Result<Vec<Event>> {
     let rows: Vec<EventRow> = sqlx::query_as(
         "SELECT e.at, e.actor_kind, e.actor_id, s.name AS actor_name, e.kind, e.detail \
          FROM task_events e LEFT JOIN sessions s ON s.id = e.actor_id \
@@ -321,7 +321,7 @@ struct RevisionRow {
 ///
 /// Newest by `event_id`: `at` has one-second resolution, and a sweep writes
 /// several edits a second. Takes the asker, to answer [`Revision::mine`].
-pub async fn previous(pool: &MySqlPool, id: u64, who: &Actor) -> Result<Option<Revision>> {
+pub async fn previous(pool: &MySqlPool, id: TaskId, who: &Actor) -> Result<Option<Revision>> {
     let row: Option<RevisionRow> = sqlx::query_as(
         "SELECT e.at, e.actor_kind, e.actor_id, s.name AS actor_name, r.subject, r.body \
          FROM task_revision r JOIN task_events e ON e.id = r.event_id \
@@ -346,7 +346,7 @@ pub async fn previous(pool: &MySqlPool, id: u64, who: &Actor) -> Result<Option<R
 /// When and by whom the text about to be replaced was written; filing counts.
 async fn last_written(
     tx: &mut Transaction<'_, MySql>,
-    id: u64,
+    id: TaskId,
 ) -> Result<Option<(DateTime<Utc>, String)>> {
     let row: Option<EventRow> = sqlx::query_as(
         "SELECT e.at, e.actor_kind, e.actor_id, s.name AS actor_name, e.kind, e.detail \
@@ -389,7 +389,7 @@ pub struct NewTask {
     /// `checked` is false. The service requires every one the refusal named,
     /// and the filing's history records them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub not_duplicate_of: Vec<u64>,
+    pub not_duplicate_of: Vec<TaskId>,
     /// How urgent: the one field a filer may not leave out. No serde attributes on
     /// purpose, so a missing key is refused and the mirror reads it as required and
     /// nullable ([`Ranking`]).
@@ -399,7 +399,7 @@ pub struct NewTask {
     pub due: Option<NaiveDate>,
     /// What it waits for, if known when filed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub blocked_on: Vec<u64>,
+    pub blocked_on: Vec<TaskId>,
     /// Who it is for. Absent means the filer, not the pile ([`create`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<Assignee>,
@@ -450,7 +450,7 @@ pub struct Change {
     pub clear_due: bool,
     /// The whole blocker set, not an addition; empty unblocks, absent leaves alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blocked_on: Option<Vec<u64>>,
+    pub blocked_on: Option<Vec<TaskId>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<Assignee>,
     /// Says that a body keeping almost nothing of the old one is meant
@@ -571,7 +571,7 @@ fn check_assignee(assignee: &Assignee) -> Result<()> {
 
 /// The ids `GROUP_CONCAT` returns. Unparseable ones are dropped, never made
 /// `0`: the database produced them, so one means the query changed.
-pub(crate) fn parse_ids(joined: Option<&str>) -> Vec<u64> {
+pub(crate) fn parse_ids(joined: Option<&str>) -> Vec<TaskId> {
     joined
         .unwrap_or("")
         .split(',')
@@ -586,14 +586,14 @@ pub(crate) fn parse_ids(joined: Option<&str>) -> Vec<u64> {
 /// blocker counts as `P2`.
 async fn blocking_is_consistent(
     tx: &mut Transaction<'_, MySql>,
-    id: u64,
+    id: TaskId,
     priority: Option<Priority>,
     due: Option<NaiveDate>,
 ) -> Result<()> {
     // The deadline twin: a due date before an open blocker's is impossible, so it
     // is refused (equal is fine). Checked first, as the harder fact.
     if let Some(mine) = due {
-        let ahead: Vec<(u64, NaiveDate)> = sqlx::query_as(concat!(
+        let ahead: Vec<(TaskId, NaiveDate)> = sqlx::query_as(concat!(
             "SELECT bt.id, bt.due FROM task_blocks b JOIN tasks bt ON bt.id = b.blocked_on ",
             "WHERE b.task_id = ? AND bt.due IS NOT NULL AND bt.due > ? AND ",
             still_open!("bt.status")
@@ -611,7 +611,7 @@ async fn blocking_is_consistent(
         }
     }
     // The other end: a blocker pushed past what waits on it.
-    let stranded: Vec<(u64, NaiveDate)> = sqlx::query_as(concat!(
+    let stranded: Vec<(TaskId, NaiveDate)> = sqlx::query_as(concat!(
         "SELECT t.id, t.due FROM task_blocks b JOIN tasks t ON t.id = b.task_id ",
         "WHERE b.blocked_on = ? AND t.due IS NOT NULL AND ",
         still_open!("t.status"),
@@ -639,7 +639,7 @@ async fn blocking_is_consistent(
     let mine = Priority::rank(Some(stated));
 
     // What this task waits for, still open.
-    let blockers: Vec<(u64, Option<Priority>)> = sqlx::query_as(concat!(
+    let blockers: Vec<(TaskId, Option<Priority>)> = sqlx::query_as(concat!(
         "SELECT bt.id, bt.priority FROM task_blocks b JOIN tasks bt ON bt.id = b.blocked_on ",
         "WHERE b.task_id = ? AND ",
         still_open!("bt.status")
@@ -666,11 +666,11 @@ async fn blocking_is_consistent(
 /// task still checks its dependents.
 async fn unblocked_end(
     tx: &mut Transaction<'_, MySql>,
-    id: u64,
+    id: TaskId,
     priority: Option<Priority>,
 ) -> Result<()> {
     let mine = Priority::rank(priority);
-    let waiting: Vec<(u64, Option<Priority>)> = sqlx::query_as(concat!(
+    let waiting: Vec<(TaskId, Option<Priority>)> = sqlx::query_as(concat!(
         "SELECT t.id, t.priority FROM task_blocks b JOIN tasks t ON t.id = b.task_id ",
         "WHERE b.blocked_on = ? AND ",
         still_open!("t.status")
@@ -697,9 +697,9 @@ async fn unblocked_end(
 
 /// Refuse a cycle, in which nothing could start. The whole graph is walked:
 /// `A → B → C → A` arrives as three edits.
-async fn no_cycle(tx: &mut Transaction<'_, MySql>, id: u64, proposed: &[u64]) -> Result<()> {
-    let mut seen: Vec<u64> = vec![id];
-    let mut queue: Vec<u64> = proposed.to_vec();
+async fn no_cycle(tx: &mut Transaction<'_, MySql>, id: TaskId, proposed: &[TaskId]) -> Result<()> {
+    let mut seen: Vec<TaskId> = vec![id];
+    let mut queue: Vec<TaskId> = proposed.to_vec();
     while let Some(next) = queue.pop() {
         if next == id {
             return Err(AppError::BadRequest(format!(
@@ -711,7 +711,7 @@ async fn no_cycle(tx: &mut Transaction<'_, MySql>, id: u64, proposed: &[u64]) ->
             continue;
         }
         seen.push(next);
-        let onward: Vec<u64> =
+        let onward: Vec<TaskId> =
             sqlx::query_scalar("SELECT blocked_on FROM task_blocks WHERE task_id = ?")
                 .bind(next)
                 .fetch_all(&mut **tx)
@@ -725,13 +725,13 @@ async fn no_cycle(tx: &mut Transaction<'_, MySql>, id: u64, proposed: &[u64]) ->
 /// Replace a task's blockers (the whole set) and say what moved.
 async fn set_blockers(
     tx: &mut Transaction<'_, MySql>,
-    id: u64,
-    want: &[u64],
+    id: TaskId,
+    want: &[TaskId],
 ) -> Result<Option<String>> {
-    let mut want: Vec<u64> = want.to_vec();
+    let mut want: Vec<TaskId> = want.to_vec();
     want.sort_unstable();
     want.dedup();
-    let mut have: Vec<u64> =
+    let mut have: Vec<TaskId> =
         sqlx::query_scalar("SELECT blocked_on FROM task_blocks WHERE task_id = ?")
             .bind(id)
             .fetch_all(&mut **tx)
@@ -756,7 +756,7 @@ async fn set_blockers(
             .await
             .map_err(|e| unknown_blocker(e, *blocker))?;
     }
-    let show = |ids: &[u64]| {
+    let show = |ids: &[TaskId]| {
         if ids.is_empty() {
             "nothing".to_string()
         } else {
@@ -770,7 +770,7 @@ async fn set_blockers(
 }
 
 /// A blocker id with no task, said plainly instead of a 500.
-fn unknown_blocker(e: sqlx::Error, blocker: u64) -> AppError {
+fn unknown_blocker(e: sqlx::Error, blocker: TaskId) -> AppError {
     if e.as_database_error()
         .is_some_and(|db| db.kind() == sqlx::error::ErrorKind::ForeignKeyViolation)
     {
@@ -818,11 +818,11 @@ async fn label_of(tx: &mut Transaction<'_, MySql>, assignee: &Assignee) -> Resul
 /// Write one history row and return its id, which `task_revision` hangs off.
 async fn record(
     tx: &mut Transaction<'_, MySql>,
-    task_id: u64,
+    task_id: TaskId,
     actor: &Actor,
     kind: Moved,
     detail: Option<String>,
-) -> Result<u64> {
+) -> Result<EventId> {
     let done = sqlx::query(
         "INSERT INTO task_events (task_id, actor_kind, actor_id, kind, detail) \
          VALUES (?, ?, ?, ?, ?)",
@@ -835,7 +835,7 @@ async fn record(
     .execute(&mut **tx)
     .await
     .context("recording a task event")?;
-    Ok(done.last_insert_id())
+    Ok(EventId(done.last_insert_id()))
 }
 
 /// The pile's stated reason, or the refusal; whitespace is no reason.
@@ -875,7 +875,7 @@ pub async fn create(pool: &MySqlPool, new: NewTask, actor: &Actor) -> Result<Tas
     .execute(&mut *tx)
     .await
     .map_err(|e| unknown_holder(e, session, "filing a task"))?;
-    let id = done.last_insert_id();
+    let id = TaskId(done.last_insert_id());
     record(&mut tx, id, actor, Moved::Created, Some(subject.clone())).await?;
     if !new.checked {
         // In the filing's transaction, so no override goes unrecorded.
@@ -927,7 +927,12 @@ pub fn inferred_holder(before: &Task, change: &Change, actor: &Actor) -> Option<
 
 /// Apply a partial change. Compares first: a change that alters nothing writes
 /// no event, so the history holds only real moves.
-pub async fn update(pool: &MySqlPool, id: u64, change: Change, actor: &Actor) -> Result<Updated> {
+pub async fn update(
+    pool: &MySqlPool,
+    id: TaskId,
+    change: Change,
+    actor: &Actor,
+) -> Result<Updated> {
     let before = list_one(pool, id).await?;
 
     // A closed task may not go to the pile. Only an explicit `nobody` is refused:
@@ -970,7 +975,7 @@ pub async fn update(pool: &MySqlPool, id: u64, change: Change, actor: &Actor) ->
     let wrote_it = last_written(&mut tx, id).await?;
 
     // The first `edited` event, which the revision hangs off; `None` until text moves.
-    let mut edit_event: Option<u64> = None;
+    let mut edit_event: Option<EventId> = None;
 
     if let Some(subject) = &change.subject {
         let subject = check_subject(subject)?;
@@ -1236,7 +1241,7 @@ pub async fn update(pool: &MySqlPool, id: u64, change: Change, actor: &Actor) ->
 /// Growth since the body last shrank, from `task_revision` (never the prose
 /// history), measured with `CHAR_LENGTH` in SQL. It starts at the filed body: a
 /// body written in one go is not accretion.
-async fn accreted(pool: &MySqlPool, id: u64, now: usize) -> Result<usize> {
+async fn accreted(pool: &MySqlPool, id: TaskId, now: usize) -> Result<usize> {
     let stored: Vec<i64> = sqlx::query_scalar(
         "SELECT CHAR_LENGTH(r.body) FROM task_revision r \
          JOIN task_events e ON e.id = r.event_id \
@@ -1262,7 +1267,7 @@ async fn accreted(pool: &MySqlPool, id: u64, now: usize) -> Result<usize> {
 }
 
 /// One task without prose or history: what every write reads first and returns.
-async fn list_one(pool: &MySqlPool, id: u64) -> Result<Task> {
+async fn list_one(pool: &MySqlPool, id: TaskId) -> Result<Task> {
     let row: Option<Row> = sqlx::query_as(select!(" WHERE t.id = ?"))
         .bind(id)
         .fetch_optional(pool)

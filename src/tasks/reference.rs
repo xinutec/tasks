@@ -5,9 +5,11 @@
 use std::fmt;
 use std::str::FromStr;
 
+use crate::tasks::types::TaskId;
+
 /// A task, by this service's id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TaskRef(pub u64);
+pub struct TaskRef(pub TaskId);
 
 impl TaskRef {
     pub fn path(&self) -> String {
@@ -15,7 +17,7 @@ impl TaskRef {
     }
 
     /// The id itself, for the paths that build their own URL.
-    pub fn id(&self) -> u64 {
+    pub fn id(&self) -> TaskId {
         self.0
     }
 }

@@ -189,7 +189,7 @@ pub(crate) async fn add(client: &Client, json: bool, args: AddArgs) -> Result<()
     });
     // After the POST, which gives the id. Recorded on the other task: `blocked_on`
     // belongs to the waiter.
-    if let Some(filed) = task["id"].as_u64() {
+    if let Some(filed) = task["id"].as_u64().map(TaskId) {
         for blocked in &blocks {
             if let Err(why) = unblocking(client, *blocked, filed).await {
                 eprintln!("(filed, but #{blocked} was not marked as waiting for it: {why:#})");

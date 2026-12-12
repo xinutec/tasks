@@ -8,7 +8,7 @@ pub(crate) async fn wait(client: &Client, args: WaitArgs) -> Result<()> {
     let bound = focus::parse(&period)?
         .to_std()
         .context("a wait cannot be negative")?;
-    let asked: Vec<u64> = ids.iter().map(TaskRef::id).collect();
+    let asked: Vec<TaskId> = ids.iter().map(TaskRef::id).collect();
     // A missing task fails the first pass rather than being polled.
     let started = std::time::Instant::now();
     let verdict = loop {

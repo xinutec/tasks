@@ -6,6 +6,7 @@
 mod common;
 
 use tasks::tasks::checks::{self, Kind, Outcome, Ran, Run};
+use tasks::tasks::types::TaskId;
 
 /// The real thing `call()` produces on the timeout path: a `tokio` `Elapsed`,
 /// wrapped in the context the caller prints. Constructed rather than faked,
@@ -64,7 +65,7 @@ async fn a_filing_check_is_recorded_before_there_is_a_task_to_name() {
     .await
     .expect("recording a filing check");
 
-    let row: (String, Option<u64>, Option<u32>, u32, String) = sqlx::query_as(
+    let row: (String, Option<TaskId>, Option<u32>, u32, String) = sqlx::query_as(
         "SELECT kind, task_id, accreted, elapsed_ms, outcome FROM check_run WHERE session = ?",
     )
     .bind("s-filing")
@@ -83,7 +84,7 @@ async fn a_filing_check_is_recorded_before_there_is_a_task_to_name() {
 #[tokio::test]
 async fn a_refusal_keeps_the_tasks_it_named() {
     let pool = common::fresh_db().await;
-    let run = |matched: Vec<u64>| Run {
+    let run = |matched: Vec<TaskId>| Run {
         kind: Kind::Filing,
         task_id: None,
         input_chars: 100,
@@ -98,20 +99,20 @@ async fn a_refusal_keeps_the_tasks_it_named() {
         matched,
         said: None,
     };
-    checks::record(&pool, "s-named", &run(vec![1842, 77]))
+    checks::record(&pool, "s-named", &run(vec![TaskId(1842), TaskId(77)]))
         .await
         .expect("recording a refusal");
     checks::record(&pool, "s-named", &run(Vec::new()))
         .await
         .expect("recording a pass");
-    let mut named: Vec<Vec<u64>> = checks::recent(&pool, 1)
+    let mut named: Vec<Vec<TaskId>> = checks::recent(&pool, 1)
         .await
         .expect("reading back")
         .into_iter()
         .map(|ran| ran.matched)
         .collect();
     named.sort();
-    assert_eq!(named, vec![vec![], vec![77, 1842]]);
+    assert_eq!(named, vec![vec![], vec![TaskId(77), TaskId(1842)]]);
 }
 
 #[tokio::test]
@@ -122,7 +123,7 @@ async fn a_density_run_keeps_what_crossed_the_sampler() {
         "s-density",
         &Run {
             kind: Kind::Density,
-            task_id: Some(982),
+            task_id: Some(TaskId(982)),
             input_chars: 100_382,
             accreted: Some(3_412),
             elapsed_ms: 20_500,
@@ -138,14 +139,19 @@ async fn a_density_run_keeps_what_crossed_the_sampler() {
     // table carries no foreign keys on purpose: an instrument that could be
     // refused — or removed — by the thing it measures is not one.
 
-    let row: (String, Option<u64>, Option<u32>, String) =
+    let row: (String, Option<TaskId>, Option<u32>, String) =
         sqlx::query_as("SELECT kind, task_id, accreted, outcome FROM check_run")
             .fetch_one(&pool)
             .await
             .expect("reading it back");
     assert_eq!(
         row,
-        ("density".into(), Some(982), Some(3_412), "spoke".into())
+        (
+            "density".into(),
+            Some(TaskId(982)),
+            Some(3_412),
+            "spoke".into()
+        )
     );
 }
 
@@ -322,7 +328,7 @@ async fn a_session_reports_a_run_and_reads_it_back() {
         .expect("a body");
     let runs: Vec<Ran> = serde_json::from_slice(&body).expect("rows this CLI could read");
     assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0].task_id, Some(982));
+    assert_eq!(runs[0].task_id, Some(TaskId(982)));
     assert_eq!(runs[0].outcome, Outcome::Spoke);
 }
 
@@ -465,7 +471,7 @@ mod sprawl {
     use tasks::tasks::repo::{self, Change, NewTask};
     use tasks::tasks::types::{Actor, Ranking};
 
-    async fn filed(pool: &MySqlPool, body: &str) -> u64 {
+    async fn filed(pool: &MySqlPool, body: &str) -> TaskId {
         repo::create(
             pool,
             NewTask {
@@ -486,7 +492,7 @@ mod sprawl {
         .id
     }
 
-    async fn read_said(pool: &MySqlPool, id: u64, outcome: Outcome, said: Option<&str>) {
+    async fn read_said(pool: &MySqlPool, id: TaskId, outcome: Outcome, said: Option<&str>) {
         checks::record(
             pool,
             "s-1",
@@ -506,7 +512,7 @@ mod sprawl {
         .expect("recording the read");
     }
 
-    async fn rewrite(pool: &MySqlPool, id: u64, body: &str) {
+    async fn rewrite(pool: &MySqlPool, id: TaskId, body: &str) {
         repo::update(
             pool,
             id,

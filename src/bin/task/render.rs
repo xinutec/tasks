@@ -76,7 +76,7 @@ pub(crate) fn describe(focus: &tasks::tasks::focus::Focus) -> String {
 }
 
 /// What an edit landed on, told with its undo ([`Replaced`](tasks::tasks::types::Replaced)).
-pub(crate) fn displaced(task: &Value, id: u64) -> Option<String> {
+pub(crate) fn displaced(task: &Value, id: TaskId) -> Option<String> {
     let was = task.get("replaced")?;
     let (before, after) = (was["was"].as_u64()?, was["now"].as_u64()?);
     Some(format!(

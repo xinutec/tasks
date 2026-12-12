@@ -40,7 +40,7 @@ use tasks::tasks::holder::{self, Holder};
 use tasks::tasks::lifecycle;
 use tasks::tasks::reference::TaskRef;
 use tasks::tasks::selection::{self, list_query};
-use tasks::tasks::types::{AssigneeKind, Created, Priority, Status, Task};
+use tasks::tasks::types::{AssigneeKind, Created, Priority, Status, Task, TaskId};
 use tasks::tasks::wait;
 
 mod checker;
@@ -347,7 +347,7 @@ async fn run(cli: Cli, client: &Client) -> Result<()> {
 }
 
 /// Each task's current status, one request each: a wait's blockers have other holders.
-async fn statuses(client: &Client, ids: &[TaskRef]) -> Result<Vec<(u64, Status)>> {
+async fn statuses(client: &Client, ids: &[TaskRef]) -> Result<Vec<(TaskId, Status)>> {
     let mut said = Vec::with_capacity(ids.len());
     for id in ids {
         let req = client.request(reqwest::Method::GET, &id.path());
@@ -381,12 +381,12 @@ async fn fetch_previous(client: &Client, id: TaskRef) -> Result<Value> {
 
 /// Record that `blocked` waits for `filed`: read, extend, write, since
 /// `blocked_on` is the whole set. A failure is a note; the task is filed.
-async fn unblocking(client: &Client, blocked: u64, filed: u64) -> Result<()> {
+async fn unblocking(client: &Client, blocked: TaskId, filed: TaskId) -> Result<()> {
     let req = client.request(reqwest::Method::GET, &format!("/api/tasks/{blocked}"));
     let task = client.send(req).await?.context("no such task")?;
-    let mut edges: Vec<u64> = task["blocked_on"]
+    let mut edges: Vec<TaskId> = task["blocked_on"]
         .as_array()
-        .map(|on| on.iter().filter_map(Value::as_u64).collect())
+        .map(|on| on.iter().filter_map(|id| id.as_u64().map(TaskId)).collect())
         .unwrap_or_default();
     if edges.contains(&filed) {
         return Ok(());

@@ -5,7 +5,7 @@
 mod common;
 
 use tasks::tasks::repo::{self, Change, NewTask};
-use tasks::tasks::types::{Actor, Priority, Ranking, Status};
+use tasks::tasks::types::{Actor, Priority, Ranking, Status, TaskId};
 
 fn human() -> Actor {
     Actor::Person("user".into())
@@ -15,7 +15,7 @@ fn other() -> Actor {
     Actor::Person("someone-else".into())
 }
 
-async fn file(pool: &sqlx::MySqlPool, subject: &str, body: &str) -> u64 {
+async fn file(pool: &sqlx::MySqlPool, subject: &str, body: &str) -> TaskId {
     repo::create(
         pool,
         NewTask {
@@ -36,7 +36,7 @@ async fn file(pool: &sqlx::MySqlPool, subject: &str, body: &str) -> u64 {
     .id
 }
 
-async fn edit(pool: &sqlx::MySqlPool, id: u64, change: Change) -> tasks::tasks::types::Updated {
+async fn edit(pool: &sqlx::MySqlPool, id: TaskId, change: Change) -> tasks::tasks::types::Updated {
     repo::update(pool, id, change, &other())
         .await
         .expect("editing")

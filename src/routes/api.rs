@@ -17,7 +17,7 @@ use crate::tasks::commands;
 use crate::tasks::focus;
 use crate::tasks::lifecycle;
 use crate::tasks::repo::{self, Change, Filter, NewTask};
-use crate::tasks::types::{Created, Revision, Task, TaskDetail, Updated};
+use crate::tasks::types::{Created, Revision, Task, TaskDetail, TaskId, Updated};
 use crate::tasks::work;
 use crate::wire::{RequiredKeys, Wire};
 
@@ -99,7 +99,7 @@ pub async fn digest(
 /// What a session says it is working on, for how long.
 #[derive(Deserialize)]
 pub struct NewFocus {
-    tasks: BTreeSet<u64>,
+    tasks: BTreeSet<TaskId>,
     /// Minutes; the CLI parses spellings like `4h` ([`focus::parse`]).
     minutes: i64,
 }
@@ -194,7 +194,7 @@ pub async fn list(
 pub async fn detail(
     Access(_): Access,
     State(app): State<AppState>,
-    Path(id): Path<u64>,
+    Path(id): Path<TaskId>,
 ) -> Result<Json<TaskDetail>, AppError> {
     repo::get(&app.db, id)
         .await?
@@ -207,7 +207,7 @@ pub async fn detail(
 pub async fn previous(
     Access(who): Access,
     State(app): State<AppState>,
-    Path(id): Path<u64>,
+    Path(id): Path<TaskId>,
 ) -> Result<Json<Revision>, AppError> {
     repo::previous(&app.db, id, &who.actor())
         .await?
@@ -270,7 +270,7 @@ pub async fn update(
     Access(viewer): Access,
     SeenAs(called): SeenAs,
     State(app): State<AppState>,
-    Path(id): Path<u64>,
+    Path(id): Path<TaskId>,
     Wire(change): Wire<Change>,
 ) -> Result<Json<Updated>, AppError> {
     let actor = viewer.actor();

@@ -4,7 +4,7 @@
 
 use chrono::{TimeZone, Utc};
 use tasks::digest::{FOCUS_HINT_LINES, MAX_BYTES, PILE_LINES};
-use tasks::tasks::types::{Assignee, AssigneeKind, Priority, Status, Task};
+use tasks::tasks::types::{Assignee, AssigneeKind, Priority, Status, Task, TaskId};
 
 /// The digest of a session that has not focused on anything — which is every
 /// session almost all of the time, and the shape every assertion below about
@@ -16,7 +16,7 @@ fn render(tasks: &[Task]) -> String {
 fn task(id: u64, subject: &str, status: Status, assignee: Assignee) -> Task {
     let at = Utc.with_ymd_and_hms(2026, 8, 8, 12, 0, 0).unwrap();
     Task {
-        id,
+        id: TaskId(id),
         subject: subject.to_string(),
         status,
         priority: None,
@@ -372,7 +372,7 @@ fn a_focus_that_names_a_parked_task_shows_it() {
     let mut parked = held(2, "some day, but today", "life");
     parked.priority = Some(Priority::P4);
     let focus = tasks::tasks::focus::Focus {
-        tasks: [2].into_iter().collect(),
+        tasks: [TaskId(2)].into_iter().collect(),
         until: Utc.with_ymd_and_hms(2026, 8, 8, 16, 0, 0).unwrap(),
     };
     let out = tasks::digest::render(&[parked], Some(&focus));
@@ -462,7 +462,7 @@ fn a_session_that_has_already_focused_is_not_told_to() {
         .map(|id| held(id, "work", "health"))
         .collect();
     let focus = tasks::tasks::focus::Focus {
-        tasks: (1..=20).collect(),
+        tasks: (1..=20).map(TaskId).collect(),
         until: Utc.with_ymd_and_hms(2026, 8, 8, 16, 0, 0).unwrap(),
     };
     let out = tasks::digest::render(&many, Some(&focus));

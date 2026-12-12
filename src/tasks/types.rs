@@ -149,6 +149,32 @@ macro_rules! still_open {
 
 varchar_enum!(Status);
 
+/// A task's number: its own type, so it cannot be passed where another number
+/// is meant. A plain number in SQL, URLs and JSON.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type, Serialize, Deserialize,
+)]
+#[sqlx(transparent)]
+pub struct TaskId(pub u64);
+
+impl fmt::Display for TaskId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl FromStr for TaskId {
+    type Err = std::num::ParseIntError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        s.parse().map(TaskId)
+    }
+}
+
+/// A `task_events` row's id, ordering a task's history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, sqlx::Type)]
+#[sqlx(transparent)]
+pub struct EventId(pub u64);
+
 /// How urgent a task is, when somebody said. Absence is not a level: most tasks
 /// never get one, so the column is nullable rather than defaulting to `P2`.
 /// Unranked still sorts as `P2` ([`Priority::rank`], `COALESCE(priority, 'P2')`),
@@ -353,7 +379,7 @@ impl Assignee {
 /// task at a time.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
-    pub id: u64,
+    pub id: TaskId,
     pub subject: String,
     pub status: Status,
     /// When somebody said; usually absent ([`Priority`]).
@@ -377,7 +403,7 @@ pub struct Task {
     /// doesn't go stale in the body. A task may not outrank its least urgent open
     /// blocker. Kept after a blocker closes; [`blocked`](Self::blocked) is the effect.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub blocked_on: Vec<u64>,
+    pub blocked_on: Vec<TaskId>,
     /// Whether any blocker is still open, resolved in the projection.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub blocked: bool,

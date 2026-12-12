@@ -6,7 +6,7 @@ mod common;
 
 use tasks::sessions;
 use tasks::tasks::repo::{self, Change, NewTask};
-use tasks::tasks::types::{Actor, Priority, Ranking, Revision};
+use tasks::tasks::types::{Actor, Priority, Ranking, Revision, TaskId};
 use tasks::tasks::undo;
 
 fn session(id: &str) -> Actor {
@@ -24,7 +24,7 @@ async fn known(pool: &sqlx::MySqlPool, id: &str) -> Actor {
     session(id)
 }
 
-async fn file(pool: &sqlx::MySqlPool, who: &Actor) -> u64 {
+async fn file(pool: &sqlx::MySqlPool, who: &Actor) -> TaskId {
     repo::create(
         pool,
         NewTask {
@@ -45,7 +45,7 @@ async fn file(pool: &sqlx::MySqlPool, who: &Actor) -> u64 {
     .id
 }
 
-async fn edit(pool: &sqlx::MySqlPool, id: u64, body: &str, who: &Actor) {
+async fn edit(pool: &sqlx::MySqlPool, id: TaskId, body: &str, who: &Actor) {
     repo::update(
         pool,
         id,
@@ -59,7 +59,7 @@ async fn edit(pool: &sqlx::MySqlPool, id: u64, body: &str, who: &Actor) {
     .expect("editing");
 }
 
-async fn seen_by(pool: &sqlx::MySqlPool, id: u64, who: &Actor) -> Revision {
+async fn seen_by(pool: &sqlx::MySqlPool, id: TaskId, who: &Actor) -> Revision {
     repo::previous(pool, id, who)
         .await
         .expect("reading")

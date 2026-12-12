@@ -13,7 +13,7 @@ use chrono::{Duration, TimeZone, Utc};
 use tasks::digest::render;
 use tasks::sessions;
 use tasks::tasks::focus::{self, Focus};
-use tasks::tasks::types::{Assignee, AssigneeKind, Priority, Status, Task};
+use tasks::tasks::types::{Assignee, AssigneeKind, Priority, Status, Task, TaskId};
 
 fn at() -> chrono::DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 8, 15, 12, 0, 0).unwrap()
@@ -21,7 +21,7 @@ fn at() -> chrono::DateTime<Utc> {
 
 fn task(id: u64, subject: &str, assignee: Assignee) -> Task {
     Task {
-        id,
+        id: TaskId(id),
         subject: subject.to_string(),
         status: Status::Open,
         priority: None,
@@ -60,7 +60,7 @@ fn piled(id: u64, subject: &str) -> Task {
 fn on(ids: &[u64]) -> Focus {
     Focus {
         until: at() + Duration::hours(4),
-        tasks: ids.iter().copied().collect(),
+        tasks: ids.iter().copied().map(TaskId).collect(),
     }
 }
 
@@ -231,7 +231,7 @@ async fn known(pool: &sqlx::MySqlPool, id: &str) -> String {
     id.to_string()
 }
 
-async fn a_task(pool: &sqlx::MySqlPool, subject: &str) -> u64 {
+async fn a_task(pool: &sqlx::MySqlPool, subject: &str) -> TaskId {
     use tasks::tasks::repo::{self, NewTask};
     use tasks::tasks::types::{Actor, Ranking};
     repo::create(
@@ -254,7 +254,7 @@ async fn a_task(pool: &sqlx::MySqlPool, subject: &str) -> u64 {
     .id
 }
 
-fn set(ids: &[u64]) -> BTreeSet<u64> {
+fn set(ids: &[TaskId]) -> BTreeSet<TaskId> {
     ids.iter().copied().collect()
 }
 
@@ -411,9 +411,14 @@ async fn a_task_that_does_not_exist_is_refused_rather_than_dropped() {
     let one = a_task(&pool, "one").await;
 
     let said = refusal(
-        focus::enter(&pool, &me, &set(&[one, 999_999]), Duration::hours(4))
-            .await
-            .expect_err("a task that is not there"),
+        focus::enter(
+            &pool,
+            &me,
+            &set(&[one, TaskId(999_999)]),
+            Duration::hours(4),
+        )
+        .await
+        .expect_err("a task that is not there"),
     );
     assert!(said.contains("#999999"), "{said}");
     assert!(focus::current(&pool, &me).await.expect("reading").is_none());

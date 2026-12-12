@@ -7,7 +7,7 @@ mod common;
 
 use tasks::sessions;
 use tasks::tasks::repo::{self, Change, Filter, NewTask};
-use tasks::tasks::types::{Actor, Assignee, AssigneeKind, Moved, Ranking, Status};
+use tasks::tasks::types::{Actor, Assignee, AssigneeKind, Moved, Ranking, Status, TaskId};
 
 fn human() -> Actor {
     Actor::Person("user".into())
@@ -54,7 +54,7 @@ fn unclaimed(subject: &str) -> NewTask {
 }
 
 /// Every event kind on a task, oldest first.
-async fn kinds(pool: &sqlx::MySqlPool, id: u64) -> Vec<String> {
+async fn kinds(pool: &sqlx::MySqlPool, id: TaskId) -> Vec<String> {
     repo::get(pool, id)
         .await
         .expect("reading")
@@ -1250,7 +1250,7 @@ async fn a_pile_task_says_which_session_filed_it() {
     let listed = repo::list(&pool, &Filter::default())
         .await
         .expect("listing");
-    let filer = |id: u64| {
+    let filer = |id: TaskId| {
         listed
             .iter()
             .find(|t| t.id == id)

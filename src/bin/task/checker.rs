@@ -22,7 +22,7 @@ pub(crate) const READING: std::time::Duration = std::time::Duration::from_secs(9
 
 /// What this conversation's latest refusal of `subject` named, or `None` when
 /// nothing has refused it.
-pub(crate) async fn licence(client: &Client, subject: &str) -> Result<Option<Vec<u64>>> {
+pub(crate) async fn licence(client: &Client, subject: &str) -> Result<Option<Vec<TaskId>>> {
     let req = client
         .request(reqwest::Method::GET, "/api/checks/licence")
         .query(&[("subject", subject)]);
@@ -38,7 +38,7 @@ pub(crate) async fn licence(client: &Client, subject: &str) -> Result<Option<Vec
 /// Every open task as `(id, subject)`, all holders (the duplicate that matters
 /// is another conversation's), and the ids this session holds. Read before the
 /// POST, so both checks refuse while there is nothing to undo.
-pub(crate) async fn open_now(client: &Client) -> Result<(Vec<(u64, String)>, Vec<u64>)> {
+pub(crate) async fn open_now(client: &Client) -> Result<(Vec<(TaskId, String)>, Vec<TaskId>)> {
     let query = list_query(true, false, false, false, false, None, None)?;
     let req = client
         .request(reqwest::Method::GET, "/api/tasks")
@@ -52,11 +52,16 @@ pub(crate) async fn open_now(client: &Client) -> Result<(Vec<(u64, String)>, Vec
             task["assignee"]["kind"] == "session"
                 && me.is_some_and(|me| task["assignee"]["id"] == me)
         })
-        .filter_map(|task| task["id"].as_u64())
+        .filter_map(|task| task["id"].as_u64().map(TaskId))
         .collect();
     let corpus = rows
         .iter()
-        .filter_map(|task| Some((task["id"].as_u64()?, task["subject"].as_str()?.to_string())))
+        .filter_map(|task| {
+            Some((
+                TaskId(task["id"].as_u64()?),
+                task["subject"].as_str()?.to_string(),
+            ))
+        })
         .collect();
     Ok((corpus, mine))
 }
@@ -94,7 +99,7 @@ pub(crate) async fn settled_now(client: &Client) -> (Vec<duplicates::Settled>, u
             continue;
         }
         kept.push(duplicates::Settled {
-            id,
+            id: TaskId(id),
             subject: subject.to_string(),
             dropped: status == Status::Dropped,
         });
@@ -105,7 +110,7 @@ pub(crate) async fn settled_now(client: &Client) -> (Vec<duplicates::Settled>, u
 /// What a model names, open or closed, as already saying what is being filed.
 pub(crate) async fn already_filed(
     client: &Client,
-    corpus: &[(u64, String)],
+    corpus: &[(TaskId, String)],
     settled: &[duplicates::Settled],
     subject: &str,
 ) -> Result<Vec<duplicates::Match>> {
@@ -118,7 +123,7 @@ pub(crate) async fn already_filed(
     let prefix = (!settled.is_empty()).then(|| duplicates::settled_block(settled));
     let (said, elapsed_ms) = ask_with(&asked, prefix.as_deref(), PATIENCE).await;
     // Against both lists; `split` decides which this filing is told.
-    let known: Vec<(u64, String)> = corpus
+    let known: Vec<(TaskId, String)> = corpus
         .iter()
         .cloned()
         .chain(settled.iter().map(|t| (t.id, t.subject.clone())))

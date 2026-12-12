@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::MySqlPool;
 
 use crate::error::AppError;
-use crate::tasks::types::{Priority, Task};
+use crate::tasks::types::{Priority, Task, TaskId};
 
 type Result<T> = std::result::Result<T, AppError>;
 
@@ -34,7 +34,7 @@ pub const MAX: Duration = Duration::hours(24);
 pub struct Focus {
     pub until: DateTime<Utc>,
     /// Which tasks are recited; order is not part of it.
-    pub tasks: BTreeSet<u64>,
+    pub tasks: BTreeSet<TaskId>,
 }
 
 impl Focus {
@@ -77,7 +77,7 @@ pub async fn current(pool: &MySqlPool, session: &str) -> Result<Option<Focus>> {
     if !Focus::live_at(until, Utc::now()) {
         return Ok(None);
     }
-    let tasks: Vec<u64> =
+    let tasks: Vec<TaskId> =
         sqlx::query_scalar("SELECT task_id FROM session_focus WHERE session = ? ORDER BY task_id")
             .bind(session)
             .fetch_all(pool)
@@ -95,7 +95,7 @@ pub async fn current(pool: &MySqlPool, session: &str) -> Result<Option<Focus>> {
 pub async fn enter(
     pool: &MySqlPool,
     session: &str,
-    tasks: &BTreeSet<u64>,
+    tasks: &BTreeSet<TaskId>,
     period: Duration,
 ) -> Result<Focus> {
     if tasks.is_empty() {
@@ -123,7 +123,7 @@ pub async fn enter(
 
     let mut tx = pool.begin().await.context("starting a focus")?;
     for id in tasks {
-        let exists: Option<u64> = sqlx::query_scalar("SELECT id FROM tasks WHERE id = ?")
+        let exists: Option<TaskId> = sqlx::query_scalar("SELECT id FROM tasks WHERE id = ?")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await

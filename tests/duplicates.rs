@@ -7,17 +7,18 @@ use tasks::tasks::duplicates::{
     Match, Settled, collision, edged, parse, prompt, refusal, reopen_instead, same_subject,
     settled_block, split, worth_reading,
 };
+use tasks::tasks::types::TaskId;
 
 /// An id that is deliberately NOT in [`corpus`], so a test can assert that a
 /// number the model was never shown cannot come back as a match.
-const NOT_ON_THE_LIST: u64 = 812;
+const NOT_ON_THE_LIST: TaskId = TaskId(812);
 
 /// The open list the replays were given. Every id a test expects to survive
 /// must be here: `parse` drops ids not on its list.
-fn corpus() -> Vec<(u64, String)> {
+fn corpus() -> Vec<(TaskId, String)> {
     [1, 2, 3, 4, 5, 70, 255, 671, 726]
         .into_iter()
-        .map(|id| (id, format!("open task {id}")))
+        .map(|id| (TaskId(id), format!("open task {id}")))
         .collect()
 }
 
@@ -33,7 +34,7 @@ fn the_ordinary_answer_is_an_id_and_a_clause() {
     assert_eq!(
         parse(said, &corpus()),
         vec![Match {
-            id: 255,
+            id: TaskId(255),
             why: "both describe something suspended that has never run, blocking on a \
                   decision to un-suspend"
                 .into(),
@@ -50,7 +51,7 @@ fn several_matches_keep_their_order() {
     let found = parse(said, &corpus());
     assert_eq!(
         found.iter().map(|m| m.id).collect::<Vec<_>>(),
-        vec![671, 70]
+        vec![TaskId(671), TaskId(70)]
     );
 }
 
@@ -65,7 +66,7 @@ fn a_model_that_explains_itself_is_not_quoted() {
     assert_eq!(
         parse(said, &corpus()),
         vec![Match {
-            id: 726,
+            id: TaskId(726),
             why: "geb is configured as backup target; intermittent setting update".into(),
         }]
     );
@@ -81,7 +82,7 @@ fn bullets_and_bold_are_wrappers_rather_than_answers() {
         assert_eq!(
             parse(said, &corpus()),
             vec![Match {
-                id: 255,
+                id: TaskId(255),
                 why: "the same suspended cron".into()
             }],
             "{said}"
@@ -130,8 +131,8 @@ fn at_most_three_are_carried() {
 #[test]
 fn the_prompt_carries_the_filing_and_the_list() {
     let corpus = [
-        (255, "the cron has simply never run".to_string()),
-        (726, "geb holds the backups".to_string()),
+        (TaskId(255), "the cron has simply never run".to_string()),
+        (TaskId(726), "geb holds the backups".to_string()),
     ];
     let text = prompt("a new thing entirely", &corpus, false);
     assert!(
@@ -153,7 +154,7 @@ fn the_prompt_says_what_is_not_a_duplicate() {
     // The sentence the measurement turned on. Without the negative half,
     // a model matches on same area, repo or technology, and most of what it
     // returns is not a duplicate.
-    let text = prompt("anything", &[(1, "something".to_string())], false);
+    let text = prompt("anything", &[(TaskId(1), "something".to_string())], false);
     assert!(text.contains("NOT the same problem"));
     assert!(text.contains("NOT duplicates"));
 }
@@ -166,7 +167,7 @@ fn a_refusal_admits_it_is_a_model_reading_titles() {
     // where a caller told what was matched opens the task.
     let text = refusal(
         &[Match {
-            id: 255,
+            id: TaskId(255),
             why: "the same suspended cron".into(),
         }],
         &corpus(),
@@ -185,7 +186,7 @@ fn a_refusal_says_nothing_was_filed_and_how_to_file_it_anyway() {
     // the body is still sitting in the command the caller just ran.
     let text = refusal(
         &[Match {
-            id: 689,
+            id: TaskId(689),
             why: "the same signal.dhall apply".into(),
         }],
         &corpus(),
@@ -203,26 +204,29 @@ fn the_same_subject_twice_is_found_without_a_model() {
     let subject = "health is public and carries your home location to ~100 m";
     let corpus = [
         (
-            853,
+            TaskId(853),
             "DONE: three place names renamed to synthetics".to_string(),
         ),
-        (859, subject.to_string()),
+        (TaskId(859), subject.to_string()),
     ];
-    assert_eq!(same_subject(subject, &corpus), Some(859));
-    assert!(collision(859).contains("task edit 859"));
+    assert_eq!(same_subject(subject, &corpus), Some(TaskId(859)));
+    assert!(collision(TaskId(859)).contains("task edit 859"));
 }
 
 #[test]
 fn case_and_surrounding_space_do_not_make_a_second_task() {
-    let corpus = [(859, "  MEMORY.md is 21.7KB  ".to_string())];
-    assert_eq!(same_subject("memory.md IS 21.7KB", &corpus), Some(859));
+    let corpus = [(TaskId(859), "  MEMORY.md is 21.7KB  ".to_string())];
+    assert_eq!(
+        same_subject("memory.md IS 21.7KB", &corpus),
+        Some(TaskId(859))
+    );
 }
 
 #[test]
 fn a_subject_that_merely_starts_the_same_is_not_a_collision() {
     // Only equality refuses here. Anything looser is the model's
     // question: two tasks that open with the same words are the ordinary case.
-    let corpus = [(859, "MEMORY.md is 21.7KB".to_string())];
+    let corpus = [(TaskId(859), "MEMORY.md is 21.7KB".to_string())];
     assert_eq!(
         same_subject("MEMORY.md is 21.7KB and still growing", &corpus),
         None
@@ -234,27 +238,36 @@ fn a_subject_that_merely_starts_the_same_is_not_a_collision() {
 #[test]
 fn what_a_filing_waits_for_is_not_shown_to_the_reader() {
     let corpus = vec![
-        (984, "Decide the language phonos is written in".to_string()),
-        (985, "Something else entirely".to_string()),
+        (
+            TaskId(984),
+            "Decide the language phonos is written in".to_string(),
+        ),
+        (TaskId(985), "Something else entirely".to_string()),
     ];
-    let shown = edged(&corpus, &[984], &[]);
-    assert_eq!(shown, vec![(985, "Something else entirely".to_string())]);
+    let shown = edged(&corpus, &[TaskId(984)], &[]);
+    assert_eq!(
+        shown,
+        vec![(TaskId(985), "Something else entirely".to_string())]
+    );
 }
 
 #[test]
 fn a_filing_that_waits_for_nothing_sees_the_whole_list() {
     let corpus = vec![
-        (1, "one".to_string()),
-        (2, "two".to_string()),
-        (3, "three".to_string()),
+        (TaskId(1), "one".to_string()),
+        (TaskId(2), "two".to_string()),
+        (TaskId(3), "three".to_string()),
     ];
     assert_eq!(edged(&corpus, &[], &[]), corpus);
     // Order is the list's, not the filter's: `parse` reads ids back against
     // this same slice, and a reordered corpus would still be correct but would
     // make a diff of two runs unreadable.
     assert_eq!(
-        edged(&corpus, &[2], &[]),
-        vec![(1, "one".to_string()), (3, "three".to_string())]
+        edged(&corpus, &[TaskId(2)], &[]),
+        vec![
+            (TaskId(1), "one".to_string()),
+            (TaskId(3), "three".to_string())
+        ]
     );
 }
 
@@ -262,8 +275,8 @@ fn a_filing_that_waits_for_nothing_sees_the_whole_list() {
 /// declared, so string equality runs on the whole list first.
 #[test]
 fn an_identical_subject_is_still_a_collision_with_what_it_waits_for() {
-    let corpus = vec![(42, "Fix the parser".to_string())];
-    assert_eq!(same_subject("Fix the parser", &corpus), Some(42));
+    let corpus = vec![(TaskId(42), "Fix the parser".to_string())];
+    assert_eq!(same_subject("Fix the parser", &corpus), Some(TaskId(42)));
 }
 
 /// A closed match's remedy differs: it must say `reopen` (or the session files
@@ -273,11 +286,11 @@ fn a_closed_match_refuses_and_names_reopen() {
     let text = reopen_instead(
         &[(
             Match {
-                id: 863,
+                id: TaskId(863),
                 why: "both compact MEMORY.md by merging files".into(),
             },
             Settled {
-                id: 863,
+                id: TaskId(863),
                 subject: "MEMORY.md is 21.7KB".into(),
                 dropped: true,
             },
@@ -313,11 +326,11 @@ fn a_dropped_match_sends_the_reader_to_the_task_not_to_its_status() {
     let dropped = reopen_instead(
         &[(
             Match {
-                id: 863,
+                id: TaskId(863),
                 why: "same work".into(),
             },
             Settled {
-                id: 863,
+                id: TaskId(863),
                 subject: "x".into(),
                 dropped: true,
             },
@@ -329,11 +342,11 @@ fn a_dropped_match_sends_the_reader_to_the_task_not_to_its_status() {
     let done = reopen_instead(
         &[(
             Match {
-                id: 689,
+                id: TaskId(689),
                 why: "same work".into(),
             },
             Settled {
-                id: 689,
+                id: TaskId(689),
                 subject: "y".into(),
                 dropped: false,
             },
@@ -371,23 +384,23 @@ fn the_filter_cannot_see_how_fast_a_task_closed() {
 fn matches_are_split_by_which_list_they_came_off() {
     let settled = vec![
         Settled {
-            id: 863,
+            id: TaskId(863),
             subject: "MEMORY.md".into(),
             dropped: true,
         },
         Settled {
-            id: 689,
+            id: TaskId(689),
             subject: "k8s Dhall".into(),
             dropped: false,
         },
     ];
     let found = vec![
         Match {
-            id: 255,
+            id: TaskId(255),
             why: "an open one".into(),
         },
         Match {
-            id: 863,
+            id: TaskId(863),
             why: "a dropped one".into(),
         },
     ];
@@ -395,12 +408,12 @@ fn matches_are_split_by_which_list_they_came_off() {
     assert_eq!(
         open,
         vec![Match {
-            id: 255,
+            id: TaskId(255),
             why: "an open one".into()
         }]
     );
     assert_eq!(over.len(), 1);
-    assert_eq!(over[0].1.id, 863);
+    assert_eq!(over[0].1.id, TaskId(863));
     assert!(over[0].1.dropped);
 }
 
@@ -411,12 +424,12 @@ fn matches_are_split_by_which_list_they_came_off() {
 fn the_cached_block_carries_the_closed_list_and_no_subject() {
     let settled = vec![
         Settled {
-            id: 863,
+            id: TaskId(863),
             subject: "MEMORY.md is 21.7KB".into(),
             dropped: true,
         },
         Settled {
-            id: 689,
+            id: TaskId(689),
             subject: "k8s Dhall model".into(),
             dropped: false,
         },
@@ -442,7 +455,7 @@ fn the_cached_block_carries_the_closed_list_and_no_subject() {
 /// The prompt says the closed list exists only when one was actually sent.
 #[test]
 fn the_question_mentions_closed_tasks_only_when_there_are_some() {
-    let corpus = [(1, "something".to_string())];
+    let corpus = [(TaskId(1), "something".to_string())];
     assert!(prompt("anything", &corpus, true).contains("CLOSED"));
     assert!(!prompt("anything", &corpus, false).contains("CLOSED"));
 }
@@ -454,24 +467,27 @@ fn the_question_mentions_closed_tasks_only_when_there_are_some() {
 #[test]
 fn what_a_filing_unblocks_is_not_shown_to_the_reader_either() {
     let corpus = vec![
-        (986, "Buy two SDM845 phones for phonos".to_string()),
-        (985, "Something else entirely".to_string()),
+        (TaskId(986), "Buy two SDM845 phones for phonos".to_string()),
+        (TaskId(985), "Something else entirely".to_string()),
     ];
-    let shown = edged(&corpus, &[], &[986]);
-    assert_eq!(shown, vec![(985, "Something else entirely".to_string())]);
+    let shown = edged(&corpus, &[], &[TaskId(986)]);
+    assert_eq!(
+        shown,
+        vec![(TaskId(985), "Something else entirely".to_string())]
+    );
 }
 
 /// Both edges at once, and neither end is shown.
 #[test]
 fn a_filing_may_declare_an_edge_in_each_direction() {
     let corpus = vec![
-        (1, "waits for this".to_string()),
-        (2, "unblocked by this filing".to_string()),
-        (3, "unrelated".to_string()),
+        (TaskId(1), "waits for this".to_string()),
+        (TaskId(2), "unblocked by this filing".to_string()),
+        (TaskId(3), "unrelated".to_string()),
     ];
     assert_eq!(
-        edged(&corpus, &[1], &[2]),
-        vec![(3, "unrelated".to_string())]
+        edged(&corpus, &[TaskId(1)], &[TaskId(2)]),
+        vec![(TaskId(3), "unrelated".to_string())]
     );
 }
 
@@ -479,8 +495,8 @@ fn a_filing_may_declare_an_edge_in_each_direction() {
 /// title is one task however it was ordered, and that half has no error rate.
 #[test]
 fn an_identical_subject_still_collides_with_what_a_filing_unblocks() {
-    let corpus = vec![(42, "Fix the parser".to_string())];
-    assert_eq!(same_subject("Fix the parser", &corpus), Some(42));
+    let corpus = vec![(TaskId(42), "Fix the parser".to_string())];
+    assert_eq!(same_subject("Fix the parser", &corpus), Some(TaskId(42)));
 }
 
 /// What a session actually reads: sessions pipe this to `tail -3`. One line per
@@ -495,7 +511,7 @@ mod what_survives_the_tail {
 
     #[test]
     fn a_collision_says_everything_in_its_last_line() {
-        let text = collision(1206);
+        let text = collision(TaskId(1206));
         let last = verdict(&text);
         assert!(
             last.contains("NOT FILED"),
@@ -519,7 +535,12 @@ mod what_survives_the_tail {
     fn a_collision_is_one_line() {
         // Not tidiness. A second line pushes the verdict out of a `tail -1`
         // and starts the same erosion this module exists to stop.
-        assert_eq!(collision(1206).lines().count(), 1, "{}", collision(1206));
+        assert_eq!(
+            collision(TaskId(1206)).lines().count(),
+            1,
+            "{}",
+            collision(TaskId(1206))
+        );
     }
 
     #[test]
@@ -527,11 +548,11 @@ mod what_survives_the_tail {
         let text = refusal(
             &[
                 Match {
-                    id: 255,
+                    id: TaskId(255),
                     why: "the same suspended cron".into(),
                 },
                 Match {
-                    id: 689,
+                    id: TaskId(689),
                     why: "the same signal.dhall apply".into(),
                 },
             ],
@@ -561,11 +582,11 @@ mod what_survives_the_tail {
         let text = reopen_instead(
             &[(
                 Match {
-                    id: 689,
+                    id: TaskId(689),
                     why: "the same Dhall convergence check".into(),
                 },
                 Settled {
-                    id: 689,
+                    id: TaskId(689),
                     subject: "k8s Dhall model apply".into(),
                     dropped: false,
                 },
@@ -605,11 +626,11 @@ mod what_survives_the_tail {
         let text = reopen_instead(
             &[(
                 Match {
-                    id: 689,
+                    id: TaskId(689),
                     why: "the same Dhall convergence check".into(),
                 },
                 Settled {
-                    id: 689,
+                    id: TaskId(689),
                     subject: "k8s Dhall model apply".into(),
                     dropped: false,
                 },
@@ -629,7 +650,7 @@ mod what_survives_the_tail {
     fn an_open_refusal_names_what_it_matched_in_its_last_line() {
         let text = refusal(
             &[Match {
-                id: 255,
+                id: TaskId(255),
                 why: "the same suspended cron".into(),
             }],
             &corpus(),
@@ -646,10 +667,10 @@ mod what_survives_the_tail {
     #[test]
     fn a_match_the_filer_holds_is_handed_on_not_refiled() {
         let one = [Match {
-            id: 255,
+            id: TaskId(255),
             why: "the harness half".into(),
         }];
-        let last = verdict(&refusal(&one, &corpus(), &[255])).to_string();
+        let last = verdict(&refusal(&one, &corpus(), &[TaskId(255)])).to_string();
         assert!(last.contains("`task edit 255 --to"), "{last}");
         assert!(last.contains("--not-duplicate-of"), "{last}");
         let theirs = verdict(&refusal(&one, &corpus(), &[])).to_string();
@@ -663,11 +684,11 @@ mod what_survives_the_tail {
         let text = refusal(
             &[
                 Match {
-                    id: 255,
+                    id: TaskId(255),
                     why: "a".into(),
                 },
                 Match {
-                    id: 671,
+                    id: TaskId(671),
                     why: "b".into(),
                 },
             ],
@@ -688,11 +709,11 @@ mod what_survives_the_tail {
             .map(|n| {
                 (
                     Match {
-                        id: n,
+                        id: TaskId(n),
                         why: format!("finding {n}"),
                     },
                     Settled {
-                        id: n,
+                        id: TaskId(n),
                         subject: format!("task {n}"),
                         dropped: false,
                     },
@@ -709,7 +730,7 @@ mod what_survives_the_tail {
         // worst case — and `tail -3` still reaches the verdict and two of them.
         let three: Vec<Match> = (1..=3)
             .map(|n| Match {
-                id: n,
+                id: TaskId(n),
                 why: format!("finding {n}"),
             })
             .collect();
