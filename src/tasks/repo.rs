@@ -3,7 +3,7 @@
 
 use anyhow::Context;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
-use sqlx::{MySql, MySqlPool, QueryBuilder, Transaction};
+use sqlx::{MySql, MySqlExecutor, MySqlPool, QueryBuilder, Transaction};
 
 use crate::error::AppError;
 use crate::tasks::types::{
@@ -933,288 +933,79 @@ pub async fn update(
     change: Change,
     actor: &Actor,
 ) -> Result<Updated> {
-    let before = list_one(pool, id).await?;
-
-    // A closed task may not go to the pile. Only an explicit `nobody` is refused:
-    // a close from the pile is claimed by the finisher in `inferred_holder`.
-    let would_be_closed = change
-        .status
-        .map_or(!before.status.is_open(), |status| !status.is_open());
-    if would_be_closed
-        && change
-            .assignee
-            .as_ref()
-            .is_some_and(|a| a.kind == AssigneeKind::Nobody)
-    {
-        return Err(AppError::BadRequest(
-            "a closed task cannot be handed to nobody: the pile is for work to pick up, and a \
-             finished task with no holder reads as done by nobody in every list it appears in. \
-             Close it and let it be yours, or name somebody"
-                .into(),
-        ));
-    }
-
     let mut tx = pool.begin().await.context("opening a transaction")?;
 
-    // What moved, beside each `record`.
-    let mut changed: Vec<Moved> = Vec::new();
-
-    // Read once, locked: the comparisons and the revision snapshot need it.
-    //
-    // `FOR UPDATE`; a transaction alone isn't enough. Under REPEATABLE READ a
-    // plain `SELECT` doesn't lock, and two concurrent additions would both build on
-    // the old body. `tests/body_add.rs` drives that interleaving.
-    let (was_subject, was_body): (String, String) =
-        sqlx::query_as("SELECT subject, body FROM tasks WHERE id = ? FOR UPDATE")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .context("reading a task before changing it")?;
-
+    // The lock comes before every other read. Under REPEATABLE READ a plain
+    // `SELECT` neither locks nor sees later commits, so anything read ahead of it
+    // is compared stale (`tests/collision.rs`, `tests/body_add.rs`).
+    let was: Text = sqlx::query_as("SELECT subject, body FROM tasks WHERE id = ? FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .context("reading a task before changing it")?
+        .ok_or(AppError::NotFound)?;
+    let before = list_one(&mut *tx, id).await?;
+    not_closed_into_the_pile(&before, &change)?;
     // Before this update's own events.
     let wrote_it = last_written(&mut tx, id).await?;
 
-    // The first `edited` event, which the revision hangs off; `None` until text moves.
-    let mut edit_event: Option<EventId> = None;
-
-    if let Some(subject) = &change.subject {
-        let subject = check_subject(subject)?;
-        if subject != was_subject {
-            sqlx::query("UPDATE tasks SET subject = ? WHERE id = ?")
-                .bind(&subject)
-                .bind(id)
-                .execute(&mut *tx)
-                .await
-                .context("changing a subject")?;
-            let event = record(&mut tx, id, actor, Moved::Edited, Some(subject)).await?;
-            edit_event.get_or_insert(event);
-            changed.push(Moved::Edited);
-        }
-    }
-
-    // Additions resolve into `body` here, so the guard, the size line and the
-    // snapshot treat them like any edit. An empty addition is refused: the command
-    // meant to produce it produced nothing.
-    for (flag, text) in [("--prepend", &change.prepend), ("--append", &change.append)] {
-        if text.as_ref().is_some_and(|t| t.trim().is_empty()) {
-            return Err(AppError::BadRequest(format!(
-                "{flag} was given nothing to add, so the task is untouched. If that text \
-                 came from a command or a variable, it is empty."
-            )));
-        }
-    }
-
-    let added = joined(
-        &was_body,
-        change.prepend.as_deref(),
-        change.append.as_deref(),
-    );
-    let body = match (
-        &change.body,
-        change.prepend.is_some() || change.append.is_some(),
-    ) {
-        // Replacing and adding at once contradict each other.
-        (Some(_), true) => {
-            return Err(AppError::BadRequest(
-                "--body replaces the whole body and --prepend/--append keep it, so sending \
-                 both says two different things. Pick one."
-                    .into(),
-            ));
-        }
-        (Some(body), false) => Some(body.clone()),
-        (None, true) => Some(added),
-        (None, false) => None,
+    let mut writing = Writing {
+        tx,
+        id,
+        actor,
+        changed: Vec::new(),
     };
-
-    if let Some(body) = &body
-        && body != &was_body
-    {
-        if !change.replace_body && collapses(&was_body, body) {
-            let now = body.chars().count();
-            return Err(AppError::BadRequest(format!(
-                "that would leave {now} character{} of a {}-character body, so nothing was \
-                 written. Read what is there with `task show {id} --body`. If the body really \
-                 should go, say so with --replace-body.",
-                if now == 1 { "" } else { "s" },
-                was_body.chars().count()
-            )));
-        }
-        sqlx::query("UPDATE tasks SET body = ? WHERE id = ?")
-            .bind(body)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .context("changing a body")?;
-        // A shrinking edit clears the sprawl flag, the step that resets `accreted`,
-        // so flag and sampler agree. Same transaction, so no critique outlives its body.
-        if body.chars().count() < was_body.chars().count() {
-            sqlx::query("UPDATE tasks SET sprawl_said = NULL, sprawl_chars = NULL WHERE id = ?")
-                .bind(id)
-                .execute(&mut *tx)
-                .await
-                .context("clearing a body's sprawl flag")?;
-        }
-        // The size goes in the row too, so the next reader sees a body was once emptied.
-        let detail = format!(
-            "body {} → {} chars",
-            was_body.chars().count(),
-            body.chars().count()
-        );
-        let event = record(&mut tx, id, actor, Moved::Edited, Some(detail)).await?;
-        edit_event.get_or_insert(event);
-        changed.push(Moved::Edited);
-    }
-
-    // One snapshot per update, not per event: `undo` restores a task as it stood,
-    // not a subject from one moment and a body from another.
-    if let Some(event) = edit_event {
-        sqlx::query("INSERT INTO task_revision (event_id, subject, body) VALUES (?, ?, ?)")
-            .bind(event)
-            .bind(&was_subject)
-            .bind(&was_body)
-            .execute(&mut *tx)
-            .await
-            .context("recording what an edit replaced")?;
-    }
-
-    if let Some(status) = change.status
-        && status != before.status
-    {
-        // `closed_at` moves with the status, decided by `Status::is_open` (exhaustive)
-        // rather than SQL on the word, which would miss `dropped`.
-        sqlx::query("UPDATE tasks SET status = ?, closed_at = IF(?, NOW(), NULL) WHERE id = ?")
-            .bind(status)
-            .bind(!status.is_open())
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .context("changing a status")?;
-        record(
-            &mut tx,
-            id,
-            actor,
-            Moved::Status,
-            Some(format!("{} → {}", before.status, status)),
+    let body = resolved_body(&was.body, &change)?;
+    let edited = writing
+        .text(
+            &was,
+            change.subject.as_deref(),
+            body.as_deref(),
+            change.replace_body,
         )
         .await?;
-        changed.push(Moved::Status);
-    }
-
-    // Compared before writing: re-ranking to the same rank writes nothing.
-    // `unranked` is spelled out so the line shows the direction.
-    if let Some(priority) = change.priority.filter(|p| Some(*p) != before.priority) {
-        sqlx::query("UPDATE tasks SET priority = ? WHERE id = ?")
-            .bind(priority)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .context("ranking a task")?;
-        let was = before.priority.map_or("unranked", Priority::as_str);
-        record(
-            &mut tx,
-            id,
-            actor,
-            Moved::Ranked,
-            Some(format!("{was} → {priority}")),
-        )
-        .await?;
-        changed.push(Moved::Ranked);
-    }
-
+    writing.status(&before, change.status).await?;
+    writing.priority(&before, change.priority).await?;
     // `clear_due` wins over `due`: removing a claim is the safer reading.
-    let due_change = if change.clear_due {
+    let due = if change.clear_due {
         Some(None)
     } else {
         change.due.map(Some)
     };
-    if let Some(due) = due_change
-        && due != before.due
-    {
-        sqlx::query("UPDATE tasks SET due = ? WHERE id = ?")
-            .bind(due)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .context("setting a deadline")?;
-        let show = |d: Option<NaiveDate>| d.map_or("none".to_string(), |d| d.to_string());
-        record(
-            &mut tx,
-            id,
-            actor,
-            Moved::Due,
-            Some(format!("{} → {}", show(before.due), show(due))),
-        )
-        .await?;
-        changed.push(Moved::Due);
-    }
-
-    if let Some(want) = &change.blocked_on
-        && let Some(moved) = set_blockers(&mut tx, id, want).await?
-    {
-        record(&mut tx, id, actor, Moved::Blocked, Some(moved)).await?;
-        changed.push(Moved::Blocked);
-    }
-
+    writing.due(&before, due).await?;
+    writing.blockers(change.blocked_on.as_deref()).await?;
     // After both writes, once: rank and blockers are each legal only against the
     // other's new value. In the transaction, so a refusal rolls back both.
-    if change.priority.is_some() || change.blocked_on.is_some() || due_change.is_some() {
+    if change.priority.is_some() || change.blocked_on.is_some() || due.is_some() {
         blocking_is_consistent(
-            &mut tx,
+            &mut writing.tx,
             id,
             change.priority.or(before.priority),
-            due_change.unwrap_or(before.due),
+            due.unwrap_or(before.due),
         )
         .await?;
     }
-
-    // Who this lands on when unstated (`inferred_holder`).
     let inferred = inferred_holder(&before, &change, actor);
+    writing
+        .assignee(&before, change.assignee.as_ref().or(inferred.as_ref()))
+        .await?;
 
-    if let Some(assignee) = change.assignee.as_ref().or(inferred.as_ref()) {
-        check_assignee(assignee)?;
-        let (kind, person, session) = assignee_columns(assignee);
-        // As (kind, id), covering every move.
-        let moved =
-            (kind, assignee.id.as_deref()) != (before.assignee.kind, before.assignee.id.as_deref());
-        if moved {
-            sqlx::query(
-                "UPDATE tasks SET assignee_kind = ?, assignee_person = ?, assignee_session = ? \
-                 WHERE id = ?",
-            )
-            .bind(kind.as_str())
-            .bind(person)
-            .bind(session)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| unknown_holder(e, session, "moving a task"))?;
-            let to = label_of(&mut tx, assignee).await?;
-            record(
-                &mut tx,
-                id,
-                actor,
-                Moved::Assigned,
-                Some(format!("{} → {to}", before.assignee.label())),
-            )
-            .await?;
-            changed.push(Moved::Assigned);
-        }
-    }
-
+    let Writing { tx, changed, .. } = writing;
     tx.commit().await.context("committing a task change")?;
-    // Only where text moved and there is history. Uses the resolved `body`:
-    // `change.body` is None for additions and would report no change.
-    let now = body
-        .as_deref()
-        .map_or(was_body.chars().count(), |body| body.chars().count());
-    let replaced = match edit_event.and(wrote_it) {
-        Some((at, by)) => Some(Replaced {
-            at,
-            by,
-            was: was_body.chars().count(),
-            now,
-            accreted: accreted(pool, id, now).await?,
-        }),
+
+    // Only where text moved and there is history.
+    let replaced = match wrote_it.filter(|_| edited) {
+        Some((at, by)) => {
+            // The resolved body: `change.body` is None for additions.
+            let now = body.as_deref().unwrap_or(&was.body).chars().count();
+            Some(Replaced {
+                at,
+                by,
+                was: was.body.chars().count(),
+                now,
+                accreted: accreted(pool, id, now).await?,
+            })
+        }
         None => None,
     };
 
@@ -1236,6 +1027,252 @@ pub async fn update(
         replaced,
         unwritten,
     })
+}
+
+/// A task's prose, as it stood when the row was locked.
+#[derive(sqlx::FromRow)]
+struct Text {
+    subject: String,
+    body: String,
+}
+
+/// A closed task may not go to the pile. Only an explicit `nobody` is refused:
+/// a close from the pile is claimed by the finisher in [`inferred_holder`].
+fn not_closed_into_the_pile(before: &Task, change: &Change) -> Result<()> {
+    let will_be = change.status.unwrap_or(before.status);
+    let to_the_pile = change
+        .assignee
+        .as_ref()
+        .is_some_and(|a| a.kind == AssigneeKind::Nobody);
+    if !will_be.is_open() && to_the_pile {
+        return Err(AppError::BadRequest(
+            "a closed task cannot be handed to nobody: the pile is for work to pick up, and a \
+             finished task with no holder reads as done by nobody in every list it appears in. \
+             Close it and let it be yours, or name somebody"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// The body this change asks for, or `None` when it leaves the body alone.
+/// Additions resolve here, so the guard, the size line and the snapshot treat
+/// them like any edit.
+fn resolved_body(was: &str, change: &Change) -> Result<Option<String>> {
+    // The command meant to produce an empty addition produced nothing.
+    for (flag, text) in [("--prepend", &change.prepend), ("--append", &change.append)] {
+        if text.as_ref().is_some_and(|t| t.trim().is_empty()) {
+            return Err(AppError::BadRequest(format!(
+                "{flag} was given nothing to add, so the task is untouched. If that text \
+                 came from a command or a variable, it is empty."
+            )));
+        }
+    }
+    let adds = change.prepend.is_some() || change.append.is_some();
+    match (&change.body, adds) {
+        // Replacing and adding at once contradict each other.
+        (Some(_), true) => Err(AppError::BadRequest(
+            "--body replaces the whole body and --prepend/--append keep it, so sending \
+             both says two different things. Pick one."
+                .into(),
+        )),
+        (Some(body), false) => Ok(Some(body.clone())),
+        (None, true) => Ok(Some(joined(
+            was,
+            change.prepend.as_deref(),
+            change.append.as_deref(),
+        ))),
+        (None, false) => Ok(None),
+    }
+}
+
+/// One update under way: the transaction holding the row, and what has moved.
+/// Each method writes one field and its event, or nothing if it already matches.
+struct Writing<'a> {
+    tx: Transaction<'static, MySql>,
+    id: TaskId,
+    actor: &'a Actor,
+    changed: Vec<Moved>,
+}
+
+impl Writing<'_> {
+    async fn moved(&mut self, kind: Moved, detail: String) -> Result<EventId> {
+        let event = record(&mut self.tx, self.id, self.actor, kind, Some(detail)).await?;
+        self.changed.push(kind);
+        Ok(event)
+    }
+
+    /// Subject and body together, with one snapshot of both: `undo` restores a
+    /// task as it stood, not a subject from one moment and a body from another.
+    /// Says whether either moved.
+    async fn text(
+        &mut self,
+        was: &Text,
+        subject: Option<&str>,
+        body: Option<&str>,
+        replace_body: bool,
+    ) -> Result<bool> {
+        let subject = match subject {
+            Some(subject) => self.subject(&was.subject, subject).await?,
+            None => None,
+        };
+        let body = match body {
+            Some(body) => self.body(&was.body, body, replace_body).await?,
+            None => None,
+        };
+        // The first `edited` event, which the revision hangs off.
+        let Some(event) = subject.or(body) else {
+            return Ok(false);
+        };
+        sqlx::query("INSERT INTO task_revision (event_id, subject, body) VALUES (?, ?, ?)")
+            .bind(event)
+            .bind(&was.subject)
+            .bind(&was.body)
+            .execute(&mut *self.tx)
+            .await
+            .context("recording what an edit replaced")?;
+        Ok(true)
+    }
+
+    async fn subject(&mut self, was: &str, now: &str) -> Result<Option<EventId>> {
+        let now = check_subject(now)?;
+        if now == was {
+            return Ok(None);
+        }
+        sqlx::query("UPDATE tasks SET subject = ? WHERE id = ?")
+            .bind(&now)
+            .bind(self.id)
+            .execute(&mut *self.tx)
+            .await
+            .context("changing a subject")?;
+        self.moved(Moved::Edited, now).await.map(Some)
+    }
+
+    async fn body(&mut self, was: &str, now: &str, replace: bool) -> Result<Option<EventId>> {
+        if now == was {
+            return Ok(None);
+        }
+        let (had, has) = (was.chars().count(), now.chars().count());
+        if !replace && collapses(was, now) {
+            return Err(AppError::BadRequest(format!(
+                "that would leave {has} character{} of a {had}-character body, so nothing was \
+                 written. Read what is there with `task show {} --body`. If the body really \
+                 should go, say so with --replace-body.",
+                if has == 1 { "" } else { "s" },
+                self.id
+            )));
+        }
+        sqlx::query("UPDATE tasks SET body = ? WHERE id = ?")
+            .bind(now)
+            .bind(self.id)
+            .execute(&mut *self.tx)
+            .await
+            .context("changing a body")?;
+        // A shrinking edit clears the sprawl flag, the step that resets `accreted`,
+        // so flag and sampler agree. Same transaction, so no critique outlives its body.
+        if has < had {
+            sqlx::query("UPDATE tasks SET sprawl_said = NULL, sprawl_chars = NULL WHERE id = ?")
+                .bind(self.id)
+                .execute(&mut *self.tx)
+                .await
+                .context("clearing a body's sprawl flag")?;
+        }
+        // The size goes in the row too, so the next reader sees a body was once emptied.
+        self.moved(Moved::Edited, format!("body {had} → {has} chars"))
+            .await
+            .map(Some)
+    }
+
+    async fn status(&mut self, before: &Task, want: Option<Status>) -> Result<()> {
+        let Some(status) = want.filter(|status| *status != before.status) else {
+            return Ok(());
+        };
+        // `closed_at` moves with the status, decided by `Status::is_open` (exhaustive)
+        // rather than SQL on the word, which would miss `dropped`.
+        sqlx::query("UPDATE tasks SET status = ?, closed_at = IF(?, NOW(), NULL) WHERE id = ?")
+            .bind(status)
+            .bind(!status.is_open())
+            .bind(self.id)
+            .execute(&mut *self.tx)
+            .await
+            .context("changing a status")?;
+        self.moved(Moved::Status, format!("{} → {status}", before.status))
+            .await?;
+        Ok(())
+    }
+
+    async fn priority(&mut self, before: &Task, want: Option<Priority>) -> Result<()> {
+        let Some(priority) = want.filter(|p| Some(*p) != before.priority) else {
+            return Ok(());
+        };
+        sqlx::query("UPDATE tasks SET priority = ? WHERE id = ?")
+            .bind(priority)
+            .bind(self.id)
+            .execute(&mut *self.tx)
+            .await
+            .context("ranking a task")?;
+        // `unranked` is spelled out so the line shows the direction.
+        let was = before.priority.map_or("unranked", Priority::as_str);
+        self.moved(Moved::Ranked, format!("{was} → {priority}"))
+            .await?;
+        Ok(())
+    }
+
+    /// `Some(None)` clears the deadline; `None` leaves it alone.
+    async fn due(&mut self, before: &Task, want: Option<Option<NaiveDate>>) -> Result<()> {
+        let Some(due) = want.filter(|due| *due != before.due) else {
+            return Ok(());
+        };
+        sqlx::query("UPDATE tasks SET due = ? WHERE id = ?")
+            .bind(due)
+            .bind(self.id)
+            .execute(&mut *self.tx)
+            .await
+            .context("setting a deadline")?;
+        let show = |d: Option<NaiveDate>| d.map_or("none".to_string(), |d| d.to_string());
+        self.moved(Moved::Due, format!("{} → {}", show(before.due), show(due)))
+            .await?;
+        Ok(())
+    }
+
+    async fn blockers(&mut self, want: Option<&[TaskId]>) -> Result<()> {
+        if let Some(want) = want
+            && let Some(moved) = set_blockers(&mut self.tx, self.id, want).await?
+        {
+            self.moved(Moved::Blocked, moved).await?;
+        }
+        Ok(())
+    }
+
+    async fn assignee(&mut self, before: &Task, want: Option<&Assignee>) -> Result<()> {
+        let Some(assignee) = want else {
+            return Ok(());
+        };
+        check_assignee(assignee)?;
+        let (kind, person, session) = assignee_columns(assignee);
+        // As (kind, id), covering every move.
+        if (kind, assignee.id.as_deref()) == (before.assignee.kind, before.assignee.id.as_deref()) {
+            return Ok(());
+        }
+        sqlx::query(
+            "UPDATE tasks SET assignee_kind = ?, assignee_person = ?, assignee_session = ? \
+             WHERE id = ?",
+        )
+        .bind(kind.as_str())
+        .bind(person)
+        .bind(session)
+        .bind(self.id)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(|e| unknown_holder(e, session, "moving a task"))?;
+        let to = label_of(&mut self.tx, assignee).await?;
+        self.moved(
+            Moved::Assigned,
+            format!("{} → {to}", before.assignee.label()),
+        )
+        .await?;
+        Ok(())
+    }
 }
 
 /// Growth since the body last shrank, from `task_revision` (never the prose
@@ -1267,10 +1304,10 @@ async fn accreted(pool: &MySqlPool, id: TaskId, now: usize) -> Result<usize> {
 }
 
 /// One task without prose or history: what every write reads first and returns.
-async fn list_one(pool: &MySqlPool, id: TaskId) -> Result<Task> {
+async fn list_one(db: impl MySqlExecutor<'_>, id: TaskId) -> Result<Task> {
     let row: Option<Row> = sqlx::query_as(select!(" WHERE t.id = ?"))
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(db)
         .await
         .context("reading a task")?;
     row.map(Row::into_task).ok_or(AppError::NotFound)
