@@ -208,3 +208,158 @@ async fn changing_a_task_that_is_not_there_is_not_found() {
     let gone = repo::update(&pool, id, to(Status::Doing), &me()).await;
     assert!(matches!(gone, Err(AppError::NotFound)));
 }
+
+/// Rows two updates both reach only after their checks have passed.
+enum Held {
+    Tasks([TaskId; 2]),
+    Session(&'static str),
+}
+
+/// Run both updates while `held` is locked, so each has made its checks before
+/// either can commit, then let go.
+async fn both(
+    pool: &sqlx::MySqlPool,
+    held: Held,
+    first: (TaskId, Change),
+    second: (TaskId, Change),
+) -> [Result<Updated, AppError>; 2] {
+    let mut tx = pool.begin().await.expect("a transaction");
+    match held {
+        Held::Tasks([one, two]) => {
+            sqlx::query("SELECT id FROM tasks WHERE id IN (?, ?) FOR UPDATE")
+                .bind(one)
+                .bind(two)
+                .execute(&mut *tx)
+                .await
+                .expect("locking tasks")
+        }
+        Held::Session(session) => sqlx::query("SELECT id FROM sessions WHERE id = ? FOR UPDATE")
+            .bind(session)
+            .execute(&mut *tx)
+            .await
+            .expect("locking a session"),
+    };
+    let start = |(id, change): (TaskId, Change)| {
+        let pool = pool.clone();
+        tokio::spawn(async move { repo::update(&pool, id, change, &me()).await })
+    };
+    let (first, second) = (start(first), start(second));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(
+        !first.is_finished() && !second.is_finished(),
+        "an update did not wait"
+    );
+    tx.rollback().await.expect("letting go");
+    [
+        first.await.expect("joining"),
+        second.await.expect("joining"),
+    ]
+}
+
+fn waits_for(blockers: &[TaskId]) -> Change {
+    Change {
+        blocked_on: Some(blockers.to_vec()),
+        ..Change::default()
+    }
+}
+
+/// One went through and the other was refused with a reason, not an error.
+fn one_refused(outcomes: &[Result<Updated, AppError>; 2]) {
+    let landed = outcomes.iter().filter(|o| o.is_ok()).count();
+    let refused = outcomes
+        .iter()
+        .filter(|o| matches!(o, Err(AppError::BadRequest(_))))
+        .count();
+    let errors: Vec<_> = outcomes.iter().filter_map(|o| o.as_ref().err()).collect();
+    assert_eq!((landed, refused), (1, 1), "{errors:?}");
+}
+
+#[tokio::test]
+async fn two_links_made_at_once_cannot_close_a_loop() {
+    // b waits for c and d waits for a; a → b and c → d together make the loop,
+    // and share no row that would make either wait for the other.
+    let pool = common::fresh_db().await;
+    let a = in_the_pile(&pool).await;
+    let b = in_the_pile(&pool).await;
+    let c = in_the_pile(&pool).await;
+    let d = in_the_pile(&pool).await;
+    for (id, blocker) in [(b, c), (d, a)] {
+        repo::update(&pool, id, waits_for(&[blocker]), &me())
+            .await
+            .expect("linking");
+    }
+
+    let outcomes = both(
+        &pool,
+        Held::Tasks([b, d]),
+        (a, waits_for(&[b])),
+        (c, waits_for(&[d])),
+    )
+    .await;
+    one_refused(&outcomes);
+}
+
+#[tokio::test]
+async fn two_tasks_told_to_wait_for_each_other_at_once_get_a_reason() {
+    // Each link needs the other task's row, so without an order this deadlocks.
+    // `shared` sorts first, which is where both are held.
+    let pool = common::fresh_db().await;
+    let shared = in_the_pile(&pool).await;
+    let a = in_the_pile(&pool).await;
+    let b = in_the_pile(&pool).await;
+
+    let outcomes = both(
+        &pool,
+        Held::Tasks([shared, shared]),
+        (a, waits_for(&[shared, b])),
+        (b, waits_for(&[shared, a])),
+    )
+    .await;
+    one_refused(&outcomes);
+}
+
+#[tokio::test]
+async fn a_task_cannot_outrank_a_blocker_lowered_at_the_same_moment() {
+    // Both end on the session, which is written after the ranks are checked.
+    const SESSION: &str = "11111111-1111-1111-1111-111111111111";
+    let pool = common::fresh_db().await;
+    sqlx::query("INSERT INTO sessions (id) VALUES (?)")
+        .bind(SESSION)
+        .execute(&pool)
+        .await
+        .expect("a session");
+    let blocker = in_the_pile(&pool).await;
+    let waiting = in_the_pile(&pool).await;
+    let ranked = |priority| Change {
+        priority: Some(priority),
+        assignee: Some(Assignee {
+            kind: AssigneeKind::Session,
+            id: Some(SESSION.into()),
+            name: None,
+        }),
+        ..Change::default()
+    };
+    repo::update(
+        &pool,
+        blocker,
+        Change {
+            priority: Some(Priority::P1),
+            ..Change::default()
+        },
+        &me(),
+    )
+    .await
+    .expect("ranking the blocker");
+    repo::update(&pool, waiting, waits_for(&[blocker]), &me())
+        .await
+        .expect("linking");
+
+    let outcomes = both(
+        &pool,
+        Held::Session(SESSION),
+        (waiting, ranked(Priority::P1)),
+        (blocker, ranked(Priority::P2)),
+    )
+    .await;
+    one_refused(&outcomes);
+}

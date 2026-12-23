@@ -579,6 +579,19 @@ pub(crate) fn parse_ids(joined: Option<&str>) -> Vec<TaskId> {
         .collect()
 }
 
+/// Wait for any other change to the links, ranks or deadlines: the rules below
+/// span tasks, so two writes can each pass them and together break them.
+///
+/// Before the task's own row, always, so two of these cannot deadlock. The rows
+/// it protects must be read after it, or they are read as they were.
+async fn blocking_turn(tx: &mut Transaction<'_, MySql>) -> Result<()> {
+    sqlx::query("SELECT id FROM blocking_lock WHERE id = 1 FOR UPDATE")
+        .fetch_one(&mut **tx)
+        .await
+        .context("waiting to change what blocks what")?;
+    Ok(())
+}
+
 /// A blocked task may rank equal to its blocker, never higher, checked at both
 /// ends (raising the task, or lowering a blocker). The bound is the least urgent
 /// open blocker. Refused, not cascaded, naming both tasks. Closed blockers don't
@@ -861,6 +874,9 @@ pub async fn create(pool: &MySqlPool, new: NewTask, actor: &Actor) -> Result<Tas
     let spare = spare_note(kind, new.spare.as_deref())?;
 
     let mut tx = pool.begin().await.context("opening a transaction")?;
+    if !new.blocked_on.is_empty() {
+        blocking_turn(&mut tx).await?;
+    }
     let done = sqlx::query(
         "INSERT INTO tasks (subject, body, priority, due, assignee_kind, assignee_person, \
          assignee_session) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -933,7 +949,19 @@ pub async fn update(
     change: Change,
     actor: &Actor,
 ) -> Result<Updated> {
+    // `clear_due` wins over `due`: removing a claim is the safer reading.
+    let due = if change.clear_due {
+        Some(None)
+    } else {
+        change.due.map(Some)
+    };
+    let touches_blocking =
+        change.priority.is_some() || change.blocked_on.is_some() || due.is_some();
+
     let mut tx = pool.begin().await.context("opening a transaction")?;
+    if touches_blocking {
+        blocking_turn(&mut tx).await?;
+    }
 
     // The lock comes before every other read. Under REPEATABLE READ a plain
     // `SELECT` neither locks nor sees later commits, so anything read ahead of it
@@ -966,17 +994,11 @@ pub async fn update(
         .await?;
     writing.status(&before, change.status).await?;
     writing.priority(&before, change.priority).await?;
-    // `clear_due` wins over `due`: removing a claim is the safer reading.
-    let due = if change.clear_due {
-        Some(None)
-    } else {
-        change.due.map(Some)
-    };
     writing.due(&before, due).await?;
     writing.blockers(change.blocked_on.as_deref()).await?;
     // After both writes, once: rank and blockers are each legal only against the
     // other's new value. In the transaction, so a refusal rolls back both.
-    if change.priority.is_some() || change.blocked_on.is_some() || due.is_some() {
+    if touches_blocking {
         blocking_is_consistent(
             &mut writing.tx,
             id,
