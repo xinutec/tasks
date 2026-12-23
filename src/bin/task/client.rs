@@ -36,9 +36,6 @@ pub(crate) fn called_now(session: &str) -> Option<String> {
     tasks::agent_name::from_projects(&projects, session)
 }
 
-/// `Clone` so `main` can report the timing after the command; cheap, and
-/// `reqwest::Client` shares its connection pool.
-#[derive(Clone)]
 pub(crate) struct Client {
     pub(crate) http: reqwest::Client,
     pub(crate) base: String,
@@ -66,10 +63,10 @@ impl Client {
 
     pub(crate) async fn send(&self, req: reqwest::RequestBuilder) -> Result<Option<Value>> {
         self.identified()?;
-        // Built first so the method is visible: any non-GET changed the list, so the
-        // hook's cached digest is dropped here, centrally, where no command can forget.
+        // Built first so its method and path are visible: the hook's cached digest is
+        // dropped here, where no command can forget to.
         let req = req.build().context("building the request")?;
-        let wrote = req.method() != reqwest::Method::GET;
+        let outdates = tasks::hook::outdates(req.method(), req.url().path());
         let res = self
             .http
             .execute(req)
@@ -90,7 +87,7 @@ impl Client {
             }
             bail!("{status}: {said}");
         }
-        if wrote {
+        if outdates {
             self.forget_cached_digest();
         }
         if body.trim().is_empty() {
@@ -146,18 +143,18 @@ impl Client {
             .collect();
         match holder::resolve(pairs, typed) {
             Holder::Session(id) => Ok(Target::Session(id)),
-            Holder::Unknown(names) => bail!(
+            Holder::Unknown(names) => Err(commands::declined(format!(
                 "no session called `{typed}`, and it is not an id this service knows. \
                  Assigning it anyway would hand the task to a conversation that is not \
                  there, which leaves every list but `--all`. Known: {}",
                 names.join(", ")
-            ),
-            Holder::Ambiguous(ids) => bail!(
+            ))),
+            Holder::Ambiguous(ids) => Err(commands::declined(format!(
                 "`{typed}` answers to {} conversations, as a name or an id, so this \
                  would guess: {}. Give the full id instead — `task sessions` prints both.",
                 ids.len(),
                 ids.join(", ")
-            ),
+            ))),
         }
     }
 
@@ -178,10 +175,8 @@ impl Client {
         tasks::hook::forget_digest(std::path::Path::new(&home), session);
     }
 
-    /// Refuse before the round trip when this CLI holds a token but no identity,
-    /// a certain 401. Holding neither is the service's call. Called per request, not
-    /// in `main`, so a command that sends nothing needs no identity. Tests clear
-    /// both variables: passing `--session` to get past this tests nothing.
+    /// Refuse a certain 401 before the round trip: a token with no session id. Per
+    /// request, so a command that sends nothing needs no identity.
     pub(crate) fn identified(&self) -> Result<()> {
         if self.token.is_some() && self.session.is_none() {
             bail!(

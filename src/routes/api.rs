@@ -27,15 +27,6 @@ pub async fn not_found() -> AppError {
     AppError::NotFound
 }
 
-/// The name to record, only when the caller names itself: a person reading a
-/// session's digest with `?session=` must not rename it.
-fn own_name<'a>(viewer: &Viewer, called: &'a Option<String>) -> Option<&'a str> {
-    match viewer {
-        Viewer::Session(_) => called.as_deref(),
-        Viewer::Owner(_) => None,
-    }
-}
-
 /// Who the caller is, as `/api/me` answers; mirrored by `Me` in `models.ts`.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -57,7 +48,7 @@ pub async fn me(Access(viewer): Access) -> Json<Me> {
 
 #[derive(Deserialize)]
 pub struct DigestQuery {
-    /// The conversation asking, recorded as seen. Optional: a person can read a digest.
+    /// Whose digest a person wants to read; ignored from a session.
     session: Option<String>,
 }
 
@@ -69,14 +60,14 @@ pub async fn digest(
     State(app): State<AppState>,
     Query(q): Query<DigestQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    // The credential wins: a session must not mark another as alive.
-    let session = match &viewer {
-        Viewer::Session(id) => Some(id.clone()),
-        Viewer::Owner(_) => q.session.clone(),
+    let session = match viewer {
+        Viewer::Session(id) => {
+            sessions::touch(&app.db, &id, called.as_deref()).await?;
+            Some(id)
+        }
+        // Not recorded as seen, or named: reading a session's digest is not being it.
+        Viewer::Owner(_) => q.session,
     };
-    if let Some(id) = &session {
-        sessions::touch(&app.db, id, own_name(&viewer, &called)).await?;
-    }
     // A person naming no session gets everything, to check the cost.
     let filter = match &session {
         Some(id) => Filter::digest_for(id),
@@ -108,18 +99,18 @@ pub struct NewFocus {
 /// prompt would be the worst feature here, and a browser has no focus.
 pub async fn start_focus(
     Access(viewer): Access,
+    SeenAs(called): SeenAs,
     State(app): State<AppState>,
     Json(new): Json<NewFocus>,
 ) -> Result<Json<focus::Focus>, AppError> {
     let session = own_session(&viewer)?;
-    let focus = focus::enter(
-        &app.db,
-        &session,
-        &new.tasks,
-        chrono::Duration::minutes(new.minutes),
-    )
-    .await?;
-    Ok(Json(focus))
+    let period = chrono::Duration::try_minutes(new.minutes)
+        .ok_or_else(|| AppError::BadRequest(format!("{} minutes is not a period", new.minutes)))?;
+    // The focus is kept on the session's row, so there has to be one.
+    sessions::touch(&app.db, &session, called.as_deref()).await?;
+    Ok(Json(
+        focus::enter(&app.db, &session, &new.tasks, period).await?,
+    ))
 }
 
 /// What `DELETE /api/focus` answers: the focus it ended, if there was one.
@@ -296,17 +287,22 @@ pub struct Rename {
 /// No required keys listed: the type refuses a rename without a name anyway.
 impl RequiredKeys for Rename {}
 
-/// A session renames itself (only itself); the id is the identity, so nothing moves.
+/// Rename a session: a session only itself, the person any that exists. The id is
+/// the identity, so nothing moves.
 pub async fn rename(
     Access(viewer): Access,
     State(app): State<AppState>,
     Path(id): Path<String>,
     Wire(body): Wire<Rename>,
 ) -> Result<impl IntoResponse, AppError> {
-    if let Viewer::Session(own) = &viewer
-        && own != &id
-    {
-        return Err(AppError::Forbidden);
+    match &viewer {
+        Viewer::Session(own) if own != &id => return Err(AppError::Forbidden),
+        Viewer::Session(_) => {}
+        // `touch` below would create the row.
+        Viewer::Owner(_) if !sessions::exists(&app.db, &id).await? => {
+            return Err(AppError::NotFound);
+        }
+        Viewer::Owner(_) => {}
     }
     // Blank is refused: `touch` would keep the old name and answer 204 for nothing.
     let name = body.name.trim();

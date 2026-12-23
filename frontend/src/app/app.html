@@ -10,9 +10,7 @@
   <!-- The bar every app draws (`@xinutec/ui-scaffold`): the menu and the name
        on the list, an arrow up and the task's number on a task, from the route. -->
   <ui-scaffold title="tasks" [menu]="nav">
-    <!-- The one control that is always wanted, on the bar rather than behind a
-         menu: filing a task is what this app is for, and a thing you do twenty
-         times a day should not be two taps. -->
+    <!-- On the bar, not in the menu: filing is what the app is for. -->
     @if (!filing()) {
       <a mat-icon-button routerLink="/new" aria-label="File a task">
         <mat-icon>add</mat-icon>

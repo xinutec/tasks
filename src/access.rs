@@ -100,9 +100,7 @@ fn agent(app: &AppState, parts: &Parts) -> Offered {
     let Some(offered) = offered else {
         return Offered::Nothing;
     };
-    // Constant-time; `ct_eq` isn't for differing lengths, so check length first.
-    if offered.len() != expected.len() || !bool::from(offered.as_bytes().ct_eq(expected.as_bytes()))
-    {
+    if !bool::from(offered.as_bytes().ct_eq(expected.as_bytes())) {
         return Offered::Nothing;
     }
     parts

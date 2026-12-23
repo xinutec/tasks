@@ -3,7 +3,7 @@
 # convention — see kubes/tasks/k8s.
 #
 # The image carries the application and never the work. Tasks live in MariaDB,
-# which is the sidecar the Dhall model declares; nothing about anybody's list is
+# its own deployment (`tasks-db`); nothing about anybody's list is
 # baked in, published to Docker Hub, or committed. That is what makes this repo
 # safe to have public.
 

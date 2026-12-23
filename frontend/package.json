@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "build": "ng build",
-    "lint": "eslint src e2e playwright.config.ts && stylelint \"src/**/*.scss\"",
+    "lint": "eslint src e2e playwright.config.ts playwright.shots.config.ts && stylelint \"src/**/*.scss\"",
     "ng": "ng",
     "prebuild": "node scripts/stamp-version.mjs",
     "prelint": "node scripts/stamp-version.mjs",

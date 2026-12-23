@@ -94,12 +94,12 @@ async fn the_content_hashed_bundle_may_be_kept() {
 /// The case this app hits by DESIGN. `spa()` refuses a path whose last
 /// segment has a dot, so a missing asset 404s rather than being handed the
 /// shell — and a 404 stamped `immutable` would be a client that stops asking
-/// for that name for a year. The header must be absent, not merely shorter.
+/// for that name for a year. Not silence either: without a header, a 404 may be
+/// kept on heuristics.
 #[tokio::test]
 async fn a_missing_asset_is_not_told_how_long_to_keep_the_404() {
     let (status, cc) = cache_control("/media/nope.woff2").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    // `no-cache`, not silence: without a header a 404 may be kept on heuristics.
     assert_eq!(cc, "no-cache", "a 404 must not be kept");
 }
 

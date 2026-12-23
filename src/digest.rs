@@ -108,7 +108,7 @@ pub fn render(tasks: &[Task], focus: Option<&Focus>) -> String {
             continue;
         }
         let line = line(task);
-        // Checked before pushing, so going over never happens.
+        // Checked before pushing: only the notices below can go over.
         if bytes + line.len() + 1 > MAX_BYTES {
             omitted = 1;
             continue;
@@ -149,12 +149,11 @@ pub fn render(tasks: &[Task], focus: Option<&Focus>) -> String {
     if omitted > 0 {
         out.push(format!(
             "{omitted} more open task(s) not shown: this index is over its {MAX_BYTES}-byte \
-             budget. Finish or delete something — an index that grows into content is the \
+             budget. Finish or drop something — an index that grows into content is the \
              thing this replaced."
         ));
     }
-    // Last, and never with a focus (whose notice already says how to end it).
-    // Only `--help` mentioned `focus`, and it went unused.
+    // Last, and never with a focus, whose notice already says how to end it.
     if focus.is_none() && own > FOCUS_HINT_LINES {
         out.push(format!(
             "{own} of these are yours — `task focus <id>… --for 4h` recites only what you name."

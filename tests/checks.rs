@@ -155,7 +155,7 @@ async fn a_density_run_keeps_what_crossed_the_sampler() {
     );
 }
 
-/// Two runs of the same kind, one of which never answered.
+/// One run, as it is read back.
 fn spent(kind: Kind, elapsed_ms: u32, outcome: Outcome) -> Ran {
     Ran {
         ran_at: chrono::Utc::now(),

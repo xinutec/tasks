@@ -13,8 +13,8 @@ export const STATUS_LABEL: Record<Status, string> = {
 };
 
 /**
- * What each rank means: a second copy of `Priority::gloss` in Rust, which
- * nothing checks, so change both or neither (P4's prompt clause is left out).
+ * What each rank means: a copy of `Priority::gloss` in Rust that nothing
+ * checks, so change both (P4's clause about prompts is left out).
  * No entry for unranked, which is drawn as nothing.
  */
 export const PRIORITY_GLOSS: Record<Priority, string> = {

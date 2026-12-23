@@ -45,7 +45,9 @@ pub(crate) async fn edit(client: &Client, json: bool, args: EditArgs) -> Result<
     }
     // One stdin, so only one of these may read it; a second would read nothing.
     if prepend.as_deref() == Some("-") && append.as_deref() == Some("-") {
-        bail!("only one of --prepend and --append can read stdin — give the other inline");
+        return Err(commands::declined(
+            "only one of --prepend and --append can read stdin — give the other inline",
+        ));
     }
     if let Some(text) = prepend {
         change["prepend"] = json!(body(&text)?);
@@ -54,7 +56,9 @@ pub(crate) async fn edit(client: &Client, json: bool, args: EditArgs) -> Result<
         change["append"] = json!(body(&text)?);
     }
     if change.as_object().is_none_or(|o| o.is_empty()) {
-        bail!("nothing to change: pass --subject or --body");
+        return Err(commands::declined(
+            "nothing to change: say what, with a flag such as --subject or --prepend",
+        ));
     }
     let updated = patch(client, json, id, change).await?;
     // After the write: advice, never a refusal.

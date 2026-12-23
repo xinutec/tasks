@@ -1,7 +1,7 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatButtonToggleGroup, MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
@@ -98,9 +98,15 @@ export class TaskView {
     }
     // An effect, not `ngOnInit`: the router reuses this component across `#4` → `#7`.
     effect(() => {
-      // Cleared with the task, or #7 would open showing #4's previous version.
+      const id = Number(this.id());
+      // Cleared, or #7 would open showing #4, and stay on it if #7 can't be read.
       this.previous.set(null);
-      this.load(Number(this.id()));
+      if (untracked(this.task)?.id !== id) {
+        this.task.set(null);
+        this.failed.set(null);
+        this.loading.set(true);
+      }
+      this.load(id);
     });
     this.store.ensure();
   }
@@ -165,8 +171,9 @@ export class TaskView {
     return holderLabel(assignee);
   }
 
-  setStatus(status: Status): void {
-    this.change({ status });
+  /** The control keeps what was tapped, so a refusal has to put it back. */
+  setStatus(status: Status, control: MatButtonToggleGroup): void {
+    this.change({ status }, () => (control.value = this.task()?.status));
   }
 
   /** No "unranked" item, as in the CLI: rank again to correct. */
@@ -208,7 +215,7 @@ export class TaskView {
     this.change({ assignee });
   }
 
-  private change(change: Parameters<TasksApi['change']>[1]): void {
+  private change(change: Parameters<TasksApi['change']>[1], refused?: () => void): void {
     const task = this.task();
     if (!task || this.saving()) return;
     this.saving.set(true);
@@ -225,6 +232,7 @@ export class TaskView {
       error: (err: unknown) => {
         this.saving.set(false);
         this.failed.set(reason(err));
+        refused?.();
       },
     });
   }

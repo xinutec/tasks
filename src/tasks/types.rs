@@ -427,6 +427,7 @@ pub struct Task {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closed_at: Option<DateTime<Utc>>,
 }
+
 impl Task {
     /// The rank it sorts and renders as. `escalated_to` first: reversed, it still
     /// compiles and the list stops agreeing with itself.
@@ -514,7 +515,7 @@ pub struct Replaced {
 
 /// A task's previous version, restored whole; `Deserialize` because the CLI
 /// checks it before restoring.
-#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Revision {
     /// When and by whom it was displaced, read off the event.
     pub at: DateTime<Utc>,

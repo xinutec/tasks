@@ -1,6 +1,6 @@
 //! Turning a typed holder into a conversation. The tool prints holders by name,
-//! so it takes names as input. An unknown one is refused here with the names
-//! that exist, where the foreign key would only answer 500.
+//! so it takes names as input. An unknown one is refused here, with the names
+//! that exist.
 
 /// What a typed holder turned out to be.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,12 +24,11 @@ pub fn resolve<'a>(
     typed: &str,
 ) -> Holder {
     let known: Vec<(&str, Option<&str>)> = known.into_iter().collect();
-    let mut hit: Vec<&str> = known
+    let hit: Vec<&str> = known
         .iter()
         .filter(|(id, name)| *id == typed || *name == Some(typed))
         .map(|(id, _)| *id)
         .collect();
-    hit.dedup();
     match hit.as_slice() {
         [id] => Holder::Session((*id).to_string()),
         [] => {

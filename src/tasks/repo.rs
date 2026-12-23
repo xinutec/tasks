@@ -136,9 +136,6 @@ macro_rules! select {
             "(t.due IS NOT NULL AND t.due < CURDATE()) AS past_due, ",
             "t.assignee_kind, ",
             // Correlated, not joined: a join to `task_blocks` repeats the row per edge.
-            //
-            // GROUP_CONCAT stops at `group_concat_max_len` (~140 ids); the count beside
-            // it is exact, so `blocked` stays right.
             "(SELECT GROUP_CONCAT(b.blocked_on ORDER BY b.blocked_on) FROM task_blocks b ",
             "WHERE b.task_id = t.id) AS blocked_on, ",
             "(SELECT COUNT(*) FROM task_blocks b JOIN tasks bt ON bt.id = b.blocked_on ",
@@ -464,7 +461,9 @@ pub struct Change {
 /// edit would have to restate the rank.
 impl crate::wire::RequiredKeys for Change {}
 
-fn check_subject(subject: &str) -> Result<String> {
+/// The subject as stored, or why it cannot be one. Public so the CLI can refuse
+/// before it asks a model.
+pub fn check_subject(subject: &str) -> Result<String> {
     let subject = subject.trim();
     if subject.is_empty() {
         return Err(AppError::BadRequest("a task needs a subject".into()));
@@ -645,9 +644,7 @@ async fn blocking_is_consistent(
     }
 
     let Some(stated) = priority else {
-        // This task claims nothing; its dependents are checked below only where they claim
-        // something.
-        return unblocked_end(tx, id, None).await;
+        return dependents_fit(tx, id, None).await;
     };
     let mine = Priority::rank(Some(stated));
 
@@ -672,12 +669,11 @@ async fn blocking_is_consistent(
         }
     }
 
-    unblocked_end(tx, id, Some(stated)).await
+    dependents_fit(tx, id, Some(stated)).await
 }
 
-/// What waits for this task, and whether demoting it breaks them. Apart, so an unranked
-/// task still checks its dependents.
-async fn unblocked_end(
+/// Refuse a rank below that of a task waiting for this one.
+async fn dependents_fit(
     tx: &mut Transaction<'_, MySql>,
     id: TaskId,
     priority: Option<Priority>,
@@ -828,6 +824,20 @@ async fn label_of(tx: &mut Transaction<'_, MySql>, assignee: &Assignee) -> Resul
         .unwrap_or_else(|| id.to_string()))
 }
 
+/// Matches `task_events.detail`.
+const MAX_DETAIL: usize = 512;
+
+/// A history line cut to its column. Only a list of ids can be longer, and those
+/// are stored whole elsewhere.
+fn fitted(detail: String) -> String {
+    if detail.chars().count() <= MAX_DETAIL {
+        return detail;
+    }
+    let mut cut: String = detail.chars().take(MAX_DETAIL - 1).collect();
+    cut.push('…');
+    cut
+}
+
 /// Write one history row and return its id, which `task_revision` hangs off.
 async fn record(
     tx: &mut Transaction<'_, MySql>,
@@ -844,16 +854,28 @@ async fn record(
     .bind(actor.kind())
     .bind(actor.id())
     .bind(kind.as_str())
-    .bind(detail)
+    .bind(detail.map(fitted))
     .execute(&mut **tx)
     .await
     .context("recording a task event")?;
     Ok(EventId(done.last_insert_id()))
 }
 
+/// The longest `--spare` reason: it is kept whole in one history line.
+const MAX_SPARE: usize = 500;
+
 /// The pile's stated reason, or the refusal; whitespace is no reason.
 fn spare_note(kind: AssigneeKind, spare: Option<&str>) -> Result<Option<String>> {
     let said = spare.map(str::trim).filter(|why| !why.is_empty());
+    if let Some(why) = said
+        && why.chars().count() > MAX_SPARE
+    {
+        return Err(AppError::BadRequest(format!(
+            "a reason for the pile is at most {MAX_SPARE} characters, and this is {}. \
+             The rest of it is a body.",
+            why.chars().count()
+        )));
+    }
     // The verdict is shared with the CLI.
     let nobody = matches!(kind, AssigneeKind::Nobody);
     match crate::tasks::holder::pile_verdict(nobody, said.is_some()) {
@@ -996,8 +1018,8 @@ pub async fn update(
     writing.priority(&before, change.priority).await?;
     writing.due(&before, due).await?;
     writing.blockers(change.blocked_on.as_deref()).await?;
-    // After both writes, once: rank and blockers are each legal only against the
-    // other's new value. In the transaction, so a refusal rolls back both.
+    // Once, after all three are written: each is legal only against the others' new
+    // values. A refusal rolls everything back.
     if touches_blocking {
         blocking_is_consistent(
             &mut writing.tx,
@@ -1325,7 +1347,7 @@ async fn accreted(pool: &MySqlPool, id: TaskId, now: usize) -> Result<usize> {
     Ok(grown)
 }
 
-/// One task without prose or history: what every write reads first and returns.
+/// One task without prose or history.
 async fn list_one(db: impl MySqlExecutor<'_>, id: TaskId) -> Result<Task> {
     let row: Option<Row> = sqlx::query_as(select!(" WHERE t.id = ?"))
         .bind(id)

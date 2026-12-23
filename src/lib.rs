@@ -4,9 +4,9 @@
 //! until it dominates the transcript, so this injects an index and fetches the
 //! content. The one property every change keeps:
 //!
-//! > **What reaches a prompt is one line per OPEN task, and nothing else.**
+//! > **What reaches a prompt is at most one line per OPEN task, never its content.**
 //!
-//! [`digest`] enforces it and is the only module a hook reads. Closed tasks and
+//! [`digest`] enforces it, and [`hook`] prints nothing else. Closed tasks and
 //! their history are kept; the query, not deletion, keeps them out.
 
 pub mod access;

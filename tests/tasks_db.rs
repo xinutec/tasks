@@ -174,6 +174,50 @@ async fn the_pile_without_a_reason_is_refused_and_a_reason_without_the_pile_is_t
 }
 
 #[tokio::test]
+async fn a_pile_reason_too_long_for_the_history_is_refused() {
+    let pool = common::fresh_db().await;
+    let refused = repo::create(
+        &pool,
+        NewTask {
+            spare: Some("x".repeat(600)),
+            ..unclaimed("A long story")
+        },
+        &human(),
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(tasks::error::AppError::BadRequest(_))),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_long_list_of_blockers_is_cut_in_the_history_and_kept_whole() {
+    let pool = common::fresh_db().await;
+    let mut blockers = Vec::new();
+    for n in 0..200 {
+        let task = repo::create(&pool, filed(&format!("blocker {n}")), &human())
+            .await
+            .expect("filing");
+        blockers.push(task.id);
+    }
+    let task = repo::create(
+        &pool,
+        NewTask {
+            blocked_on: blockers.clone(),
+            ..filed("Waits for everything")
+        },
+        &human(),
+    )
+    .await
+    .expect("filing");
+    assert_eq!(task.blocked_on, blockers);
+    let events = repo::events(&pool, task.id).await.expect("reading");
+    let blocked = events.iter().find(|e| e.kind == "blocked").expect("a row");
+    assert!(blocked.detail.as_deref().is_some_and(|d| d.ends_with('…')));
+}
+
+#[tokio::test]
 async fn a_finished_task_leaves_every_open_list_and_stays_in_the_record() {
     let pool = common::fresh_db().await;
     let task = repo::create(&pool, filed("Finish me"), &human())
@@ -1416,8 +1460,7 @@ async fn a_closed_task_cannot_be_handed_to_nobody() {
     .await;
     assert!(refused.is_err(), "closing into the pile was allowed");
 
-    // And it changed nothing: the refusal happens before the transaction, so a
-    // rejected close must not have moved the status either.
+    // And it changed nothing: a rejected close must not have moved the status.
     let after = repo::get(&pool, task.id)
         .await
         .expect("reading")

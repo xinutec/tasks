@@ -54,8 +54,8 @@ pub fn prompt(id: TaskId, accreted: usize, body: &str) -> String {
          bodies pass.\n\n\
          If it passes, answer with exactly: {FINE}\n\
          Otherwise answer with ONE FINDING PER LINE and at most four lines, addressed to \
-         the session that holds it.\n\
-         Otherwise say SPECIFICALLY what is wrong — where the conclusion sits, which section \
+         the session that holds it. \
+         Say SPECIFICALLY what is wrong — where the conclusion sits, which section \
          is superseded by which, which paragraph carries no claim. Quote the headings you \
          mean. No preamble, no praise, no summary of what the task is about: the holder \
          wrote it and knows.\n\n\

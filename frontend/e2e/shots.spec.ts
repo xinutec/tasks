@@ -1,5 +1,6 @@
 import { Page, test } from '@playwright/test';
 
+import type { Refusal } from '../src/app/errors';
 import type { Created, Task, Updated } from '../src/app/models';
 import { DETAIL, DROPPED, SESSIONS, TASKS, mockApi } from './fixtures';
 
@@ -46,8 +47,7 @@ test('every screen, at phone width', async ({ page }) => {
   await shot(page, 'list-closed');
 
   await page.goto(`/t/${TASKS[1].id}`);
-  // By role, not by text: every Material icon contributes its ligature to the
-  // accessible tree, so a text query for a common word matches icons too.
+  // By role: an icon's ligature is text too, and can match a common word.
   await page.getByRole('heading', { name: 'History' }).waitFor();
   await shot(page, 'task', true);
 
@@ -84,6 +84,26 @@ test('every screen, at phone width', async ({ page }) => {
   await page.locator('.mat-mdc-menu-panel').waitFor();
   await page.getByRole('menuitem', { name: 'Drop it' }).waitFor();
   await shot(page, 'drop');
+
+  // A refused change says why, beside the control that was refused.
+  await page.route('**/api/tasks/*', (r) =>
+    r.request().method() === 'PATCH'
+      ? r.fulfill({
+          status: 400,
+          json: {
+            error:
+              '#92 would be P0 while #80, which blocks it, is P3 — a task cannot be more urgent than what it is waiting for.',
+          } satisfies Refusal,
+        })
+      : r.fulfill({ json: DETAIL }),
+  );
+  await page.goto(`/t/${TASKS[1].id}`);
+  await page
+    .getByRole('radiogroup', { name: 'Status' })
+    .getByRole('radio', { name: 'done' })
+    .click();
+  await page.getByRole('alert').waitFor();
+  await shot(page, 'refused');
 
   // The two lifecycle notes, where they land: under the body, scrolled to.
   await page.route('**/api/tasks/*', (r) =>
@@ -128,8 +148,6 @@ test('every screen, at phone width', async ({ page }) => {
 
   await page.route('**/api/tasks/*', (r) => r.fulfill({ json: DROPPED }));
   await page.goto(`/t/${TASKS[1].id}`);
-  // By role, not by text: every Material icon contributes its ligature to the
-  // accessible tree, so a text query for a common word matches icons too.
   await page.getByRole('heading', { name: 'History' }).waitFor();
   await shot(page, 'dropped', true);
 

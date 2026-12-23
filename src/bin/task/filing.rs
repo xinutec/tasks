@@ -23,8 +23,8 @@ pub(crate) async fn add(client: &Client, json: bool, args: AddArgs) -> Result<()
     } = args;
     if repo.is_some() || project.is_some() {
         return Err(commands::declined(
-            "a task has no repo and no project — the field went in migration 0004, \
-             and the holder is the whole of an assignment. What this touches goes in \
+            "a task has no repo and no project — the holder is the whole of an \
+             assignment. What this touches goes in \
              the subject, where every list shows it: `task list` prints one line per \
              task and that line is all most sessions will read.",
         ));
@@ -49,8 +49,10 @@ pub(crate) async fn add(client: &Client, json: bool, args: AddArgs) -> Result<()
             ));
         }
     };
-    // Before the duplicate check, so a filing the service would refuse spends no
-    // model call (`repo::spare_note`). Trimmed as the service trims.
+    // What can be refused without a model is refused first: the duplicate check can
+    // take minutes. Trimmed as the service trims.
+    let subject = repo::check_subject(&subject)
+        .map_err(|why| commands::declined(format!("NOT FILED — {why}")))?;
     let reason = spare
         .as_deref()
         .map(str::trim)
@@ -60,6 +62,10 @@ pub(crate) async fn add(client: &Client, json: bool, args: AddArgs) -> Result<()
         refused => return Err(commands::declined(refused.said_to_cli())),
     }
     client.writing()?;
+    let to = match to {
+        Some(to) => Some(assignee(&client.resolve(to).await?, client.me()?)),
+        None => None,
+    };
     // Skipped only for an override the service will accept: a recent refusal of
     // this subject, and naming every task it named. Otherwise the check runs, so
     // asking to skip first time gains nothing.
@@ -122,7 +128,10 @@ pub(crate) async fn add(client: &Client, json: bool, args: AddArgs) -> Result<()
     // The closed list isn't narrowed: nothing waits on a closed task.
     let (settled, unread) = match skip {
         true => (Vec::new(), 0),
-        false => settled_now(client).await,
+        false => settled_now(client).await.unwrap_or_else(|why| {
+            eprintln!("(the closed tasks were not compared: {why:#})");
+            (Vec::new(), 0)
+        }),
     };
     if !skip {
         match already_filed(client, &candidates, &settled, &subject).await {
@@ -166,8 +175,7 @@ pub(crate) async fn add(client: &Client, json: bool, args: AddArgs) -> Result<()
         payload["due"] = json!(due.to_string());
     }
     if let Some(to) = to {
-        let to = client.resolve(to).await?;
-        payload["assignee"] = assignee(&to, client.me()?);
+        payload["assignee"] = to;
     }
     // As given: refused above if it didn't fit, and by the service's type.
     if let Some(spare) = spare {
@@ -189,11 +197,9 @@ pub(crate) async fn add(client: &Client, json: bool, args: AddArgs) -> Result<()
     });
     // After the POST, which gives the id. Recorded on the other task: `blocked_on`
     // belongs to the waiter.
-    if let Some(filed) = task["id"].as_u64().map(TaskId) {
-        for blocked in &blocks {
-            if let Err(why) = unblocking(client, *blocked, filed).await {
-                eprintln!("(filed, but #{blocked} was not marked as waiting for it: {why:#})");
-            }
+    for blocked in &blocks {
+        if let Err(why) = unblocking(client, *blocked, created.task.id).await {
+            eprintln!("(filed, but #{blocked} was not marked as waiting for it: {why:#})");
         }
     }
     Ok(())

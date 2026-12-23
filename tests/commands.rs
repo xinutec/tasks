@@ -8,8 +8,7 @@ fn ran(verb: &str, ms: u32, outcome: Ended) -> Ran {
         verb: verb.to_string(),
         elapsed_ms: ms,
         outcome,
-        // The fixtures below are about the verb split; `waited` has its own
-        // module at the foot of this file, which builds rows that say.
+        // `ran_waiting` builds the rows that say.
         waited_for_a_model: None,
     }
 }
@@ -26,9 +25,8 @@ fn ran_waiting(verb: &str, ms: u32, waited: bool) -> Ran {
 /// percentiles would report the tool fastest on the day it refuses everything.
 #[test]
 fn a_failed_run_is_counted_but_never_timed() {
-    // Two refusals, not one: with a single 40 ms error among two successes the
-    // median is 9,000 either way, so the test passed with the guard deleted. Two
-    // move the unfiltered median to 50 ms.
+    // Two errors, not one: one among two successes leaves the median at 9,000
+    // whether or not it is filtered.
     let runs = vec![
         ran("add", 9_000, Ended::Ok),
         ran("add", 11_000, Ended::Ok),
@@ -320,18 +318,6 @@ mod what_a_bad_ending_prints {
             !text.contains("the tool declined"),
             "the classifier's marker reached the caller: {text}"
         );
-    }
-
-    /// The commonest refusal must carry the marker: the duplicate check's,
-    /// counted as a failed command, would corrupt the measurement from its
-    /// busiest source.
-    #[test]
-    fn a_refused_filing_is_never_counted_as_a_fault() {
-        use tasks::tasks::commands::{Ended, ended};
-        let refused: anyhow::Result<()> = Err(declined("NOT FILED — a model reading the titles"));
-        assert_eq!(ended(&refused), Ended::Refused);
-        let broke: anyhow::Result<()> = Err(anyhow::anyhow!("the socket went away"));
-        assert_eq!(ended(&broke), Ended::Error);
     }
 
     #[test]

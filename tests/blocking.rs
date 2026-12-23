@@ -336,8 +336,7 @@ mod deadlines {
     use super::*;
     use chrono::{Duration, NaiveDate, Utc};
 
-    /// **Relative, because a hardcoded future date is a test with an expiry
-    /// date.**
+    /// Relative: a hardcoded future date is a test that expires.
     fn day(days: i64) -> NaiveDate {
         (Utc::now() + Duration::days(days)).date_naive()
     }
@@ -492,8 +491,8 @@ mod deadlines {
 }
 
 /// A deadline inside the week raises the rank (the user's rule), the one thing a
-/// deadline reorders; `a_deadline_does_not_move_a_task_up_the_list` pins that a
-/// far date doesn't.
+/// deadline reorders; `a_far_deadline_does_not_move_a_task_up_the_list` pins the
+/// rest.
 mod escalation {
     use super::*;
     use chrono::{Duration, Utc};

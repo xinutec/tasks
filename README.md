@@ -25,7 +25,7 @@ task, or that it has been handed back.
 
 **The property every change here has to keep:**
 
-> What reaches a prompt is one line per OPEN task, and nothing else.
+> What reaches a prompt is at most one line per OPEN task, never its content.
 
 `src/digest.rs` enforces it and is the only module whose output a hook sees.
 `tests/digest.rs` is the one test file whose assertions are about cost rather
@@ -334,7 +334,7 @@ the CLI with a message naming the missing half.
 `~/.cache/claude-tasks/<session>.txt`. It serves its last
 answer for a short while, which is right for reading and wrong right after a
 write: a session shown a digest without the task it just filed has a reason to
-file it twice. Every non-`GET` clears it, centrally in `Client::send`, silently.
+file it twice. Every write clears it, centrally in `Client::send`, silently.
 
 **Naming a task.** Every command that takes one accepts `79`, or `#79` as the
 digest prints it — a session copying an id out of its own context must not be
@@ -395,7 +395,7 @@ be quiet — but must not answer exactly like a write that worked.
 **An edit that replaced text says whose, and when**, with `task undo` beside it.
 It refuses nothing — sessions rewrite each other's words by standing permission —
 but a writer told the text was rewritten recently by somebody else can stop.
-`task undo` restores the one previous version kept per task, and refuses without
+`task undo` restores what the latest edit replaced, and refuses without
 `--anyway` when the edit it would revert is somebody else's.
 
 **`--json` on any read command prints what the service answered, verbatim**, so
@@ -491,6 +491,6 @@ sign-in wall. The manifests are generated from the Dhall model in the
 infrastructure repo (`kubes/dhall/apps/tasks.dhall` → `kubes/tasks/k8s/`); that
 repo's `tasks/README.md` is the authority on the deployment.
 
-**A push is not a deploy.** `:latest` is a fixed string and nothing watches it;
-`kubectl -n tasks rollout restart deploy/tasks` is required, and manifest changes
-need the yaml applying rather than a rollout.
+**A push is not a deploy.** `:latest` is a fixed string and nothing watches it:
+once CI has built the image, `kubes/deploy.sh tasks` in that repo rolls it out.
+Manifest changes need the yaml applying instead.

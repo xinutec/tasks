@@ -16,8 +16,7 @@ unsafe_code = "forbid"
 unreachable_pub = "warn"
 
 [lints.clippy]
-# The app logs through `tracing`; a stray dbg!/println! writes past it and is
-# invisible in production. The CLI is the exception and says so at its own top.
+# The service logs through `tracing`, and a stray dbg! writes past it.
 dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
@@ -26,7 +25,7 @@ unimplemented = "deny"
 tokio = { version = "1", features = ["full"] }
 axum = "0.8"
 tower = "0.5"
-tower-http = { version = "0.7", features = ["fs", "set-header", "trace"] }
+tower-http = { version = "0.7", features = ["fs", "trace"] }
 axum-extra = { version = "0.12", features = ["cookie"] }
 sqlx = { version = "0.9", default-features = false, features = [
     "runtime-tokio",

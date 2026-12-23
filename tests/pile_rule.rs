@@ -14,13 +14,6 @@ fn the_four_inputs_have_one_verdict_each() {
     assert_eq!(pile_verdict(false, true), PileVerdict::ReasonWithoutPile);
 }
 
-/// A bare `--spare ""` is not a reason, or the CLI and the service would
-/// disagree about the same input.
-#[test]
-fn an_empty_reason_is_no_reason() {
-    assert_eq!(pile_verdict(true, false), PileVerdict::PileNeedsReason);
-}
-
 /// Refusals are worded for who reads them: the CLI names the flag somebody
 /// typed, the service does not — it answers a web form and an API too.
 #[test]
@@ -39,8 +32,6 @@ fn each_caller_says_it_in_its_own_words() {
     );
 }
 
-/// The verdict carries no message of its own, so neither caller can drift into
-/// being the source of truth for the RULE while keeping its own words.
 #[test]
 fn fits_has_nothing_to_say() {
     assert!(PileVerdict::Fits.said_to_cli().is_empty());

@@ -27,17 +27,5 @@
         "files": ["/*.(svg|png|jpg|jpeg|webp|gif|otf|ttf|woff|woff2)"]
       }
     }
-  ],
-  "dataGroups": [
-    {
-      "name": "api",
-      "urls": ["/api/overview", "/api/problems", "/api/reports/**", "/api/history"],
-      "cacheConfig": {
-        "strategy": "freshness",
-        "maxSize": 200,
-        "maxAge": "30d",
-        "timeout": "3s"
-      }
-    }
   ]
 }

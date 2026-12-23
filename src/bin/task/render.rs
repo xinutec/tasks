@@ -89,11 +89,7 @@ pub(crate) fn displaced(task: &Value, id: TaskId) -> Option<String> {
 
 /// One kind of check per line. A timeout always prints: quiet and timeout both end in silence.
 pub(crate) fn tallied(line: &checks::Tally) -> String {
-    let kind = match line.kind {
-        checks::Kind::Filing => "filing",
-        checks::Kind::Density => "density",
-        checks::Kind::Collision => "collision",
-    };
+    let kind = line.kind.as_str();
     let outcomes: Vec<String> = [
         ("quiet", line.quiet),
         ("spoke", line.spoke),
@@ -114,7 +110,7 @@ pub(crate) fn tallied(line: &checks::Tally) -> String {
     )
 }
 
-/// One command's line; the run count first, as its weight.
+/// One command's line.
 pub(crate) fn timed_line(line: &commands::Tally) -> String {
     let failed = if line.failed > 0 {
         format!(", {} failed", line.failed)

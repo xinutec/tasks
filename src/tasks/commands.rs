@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::MySqlPool;
 
 use crate::error::AppError;
+use crate::tasks::checks::nearest_rank;
 use crate::wire::RequiredKeys;
 
 type Result<T> = std::result::Result<T, AppError>;
@@ -120,7 +121,7 @@ const VERB_MAX: usize = 32;
 
 pub async fn record(pool: &MySqlPool, session: &str, run: &Run) -> Result<()> {
     if run.verb.is_empty() || run.verb.len() > VERB_MAX {
-        return Err(AppError::from(anyhow::anyhow!(
+        return Err(AppError::BadRequest(format!(
             "`{}` is not a verb this table can hold: 1 to {VERB_MAX} bytes",
             run.verb
         )));
@@ -201,17 +202,10 @@ pub struct Tally {
     /// The same over runs that didn't wait for a model: the service's own latency.
     /// Over both, a percentile mostly counts checked edits. `None` when no run said.
     pub unchecked_p90_ms: Option<u32>,
-    /// Runs that waited for a model, and that didn't say; unknown is never folded into either.
+    /// Runs that waited for a model.
     pub waited: usize,
+    /// Runs from clients too old to say.
     pub unknown: usize,
-}
-
-fn rank(sorted: &[u32], part: f64) -> u32 {
-    if sorted.is_empty() {
-        return 0;
-    }
-    let at = ((sorted.len() as f64) * part).ceil() as usize;
-    sorted[at.clamp(1, sorted.len()) - 1]
 }
 
 /// Per verb, most run first: the question is where sessions spend time.
@@ -241,10 +235,10 @@ pub fn tally(runs: &[Ran]) -> Vec<Tally> {
                 runs: mine.len(),
                 failed: mine.iter().filter(|r| r.outcome == Ended::Error).count(),
                 refused: mine.iter().filter(|r| r.outcome == Ended::Refused).count(),
-                median_ms: rank(&spent, 0.5),
-                p90_ms: rank(&spent, 0.9),
+                median_ms: nearest_rank(&spent, 0.5),
+                p90_ms: nearest_rank(&spent, 0.9),
                 worst_ms: *spent.last().unwrap_or(&0),
-                unchecked_p90_ms: (!alone.is_empty()).then(|| rank(&alone, 0.9)),
+                unchecked_p90_ms: (!alone.is_empty()).then(|| nearest_rank(&alone, 0.9)),
                 waited: mine
                     .iter()
                     .filter(|r| r.waited_for_a_model == Some(true))

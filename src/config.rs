@@ -27,7 +27,7 @@ pub struct Config {
 
 #[derive(Clone, Debug)]
 pub struct AuthConfig {
-    /// HMAC key for signing session cookies and OAuth state.
+    /// HMAC key for signing session cookies.
     pub session_secret: String,
     /// Base URL of the Nextcloud instance as the *browser* reaches it, no
     /// trailing slash.

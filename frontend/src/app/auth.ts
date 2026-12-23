@@ -8,12 +8,7 @@ export class AuthStore {
   readonly needsSignIn = signal(false);
 }
 
-/**
- * Flips the sign-in wall on any 401.
- *
- * No share token: this is a working surface for two parties, not a document
- * to publish.
- */
+/** Raises the sign-in wall on any 401. */
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const auth = inject(AuthStore);
   return next(req).pipe(

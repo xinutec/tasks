@@ -53,7 +53,7 @@ export class NewView {
     this.store.sessions().map((session) => ({ id: session.id, label: sessionLabel(session) })),
   );
   readonly me = computed(() => this.store.personId());
-  /** Why the pile, when the pile is chosen — see the note on `file`. */
+  /** Why it is nobody's: sent only with the pile, which needs it. */
   readonly spare = signal('');
   readonly saving = signal(false);
   readonly failed = signal<string | null>(null);
@@ -81,8 +81,7 @@ export class NewView {
   file(): void {
     const subject = this.subject().trim();
     const priority = this.priority();
-    // Unanswered: the button is disabled too, so this is the second guard. The
-    // pile needs its reason; checked here rather than via a 400.
+    // The button is disabled in all of these too.
     const spare = this.spare().trim();
     if (this.to() === 'nobody' && !spare) return;
     if (!subject || priority === undefined || this.saving()) return;

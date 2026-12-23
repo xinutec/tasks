@@ -1,5 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
+/** The body of every error the service answers (`AppError`). */
+export interface Refusal {
+  error: string;
+}
+
 /**
  * What went wrong, in words fit for the screen, at one boundary taking
  * `unknown` (or a phone shows `[object Object]`).

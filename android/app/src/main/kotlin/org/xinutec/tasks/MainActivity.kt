@@ -8,10 +8,8 @@ import org.xinutec.shell.WebShellActivity
  * [WebShellActivity]. Reachable over the VPN only and behind a Nextcloud
  * sign-in; the WebView keeps the session cookie, so it is a one-time login.
  *
- * There is nothing here but the address, which is the point: everything a
- * wrapper does belongs to `org.xinutec:shell`. This app has no deep link to
- * escape from and no state of its own — the page the shell already remembers is
- * the whole of it.
+ * There is nothing here but the address: everything a wrapper does, links to a
+ * task included, belongs to `org.xinutec:shell`.
  *
  * **An installed, signed-in copy is a standing authenticated session** over
  * the list, which is a working surface rather than a document: from it a task

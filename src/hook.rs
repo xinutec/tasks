@@ -1,17 +1,13 @@
 //! The prompt hook, `task hook`: Claude Code's `UserPromptSubmit` runs it on
-//! every prompt, and what it prints joins the conversation. It puts this
-//! session's open tasks in front of it, one line each, because the CLI's own
-//! task list re-sent every task ever made with full bodies (527 kB a turn on
-//! one session). What is printed stays in the context and is re-sent with every
-//! turn after it, so it prints only what is news.
+//! every prompt, and what it prints joins the conversation: this session's
+//! digest. That stays in the context and is re-sent with every turn after it,
+//! so it prints only what is news.
 //!
 //! It asks the service across the VPN, so a digest younger than [`TTL`] is
 //! served from a cache, and when the service cannot be reached the last one is
-//! the answer: stale beats blocking, and both beat failing. Every write the CLI
-//! makes drops the cache ([`forget_digest`]): a session not shown the task it
-//! just filed may file it again.
-//!
-//! The cache ignores `XDG_CACHE_HOME`, as it always has.
+//! the answer: stale beats blocking, and both beat failing. A write drops the
+//! cache ([`outdates`]): a session not shown the task it just filed may file it
+//! again.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -25,10 +21,9 @@ pub const TTL: Duration = Duration::from_secs(60);
 pub const STALE_AFTER: Duration = Duration::from_secs(3600);
 
 /// How long an unchanged list may go unrepeated. Compaction removes the earlier
-/// copies and cannot be seen from here, so an unchanged digest is printed again
-/// after this. Replaying 2,121 real injections: every prompt, 3,995 kB; change
-/// or 20 minutes, 2,123 kB; change only, 1,690 kB but a 264-minute p95 gap.
-/// Twenty minutes buys back the blind window for 11 of the 58 points.
+/// copies and cannot be seen from here. Replayed over real prompts, this halves
+/// what printing every time costs; printing on change alone saves a little more,
+/// and leaves some sessions hours without their list.
 pub const REPRINT_AFTER: Duration = Duration::from_secs(1200);
 
 /// Where the hook keeps its last answer for a session.
@@ -43,6 +38,12 @@ pub fn printed_path(home: &Path, session: &str) -> PathBuf {
     home.join(".cache")
         .join("claude-tasks")
         .join(format!("{session}.printed"))
+}
+
+/// Whether a request may have changed what a digest says. Not the report of a
+/// command's own timing, which follows every command, reads included.
+pub fn outdates(method: &reqwest::Method, path: &str) -> bool {
+    method != reqwest::Method::GET && path != "/api/commands"
 }
 
 /// Drop a session's cached digest. Silent on failure: the write has happened,

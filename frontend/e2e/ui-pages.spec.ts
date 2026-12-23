@@ -11,6 +11,7 @@ import {
 } from '@xinutec/ui-harness';
 import { routesFrom, screens } from '@xinutec/ui-harness/routes';
 
+import type { Refusal } from '../src/app/errors';
 import type { Created, Updated } from '../src/app/models';
 import { CLOSED, DETAIL, DROPPED, SESSIONS, TASKS, mockApi } from './fixtures';
 
@@ -19,8 +20,6 @@ import { CLOSED, DETAIL, DROPPED, SESSIONS, TASKS, mockApi } from './fixtures';
  * busy data, asserting collisions and right-edge overflow. Geometry isn't
  * everything; `shots.spec.ts` is the other half.
  */
-
-// Fail if the device preset is lost and the suite runs at desktop width.
 
 /** Every screen in the route table (`routes.json`), not only those a test opens. */
 for (const { route, url } of screens(routesFrom('e2e/routes.json'), { id: String(TASKS[1].id) })) {
@@ -40,6 +39,7 @@ for (const { route, url } of screens(routesFrom('e2e/routes.json'), { id: String
   });
 }
 
+// Fails if the device preset is lost and the suite runs at desktop width.
 test('the suite really runs at phone geometry', async ({ page }) => {
   await mockApi(page);
   await page.goto('/');
@@ -125,8 +125,7 @@ test('a task — a 200-character subject, prose, and a raw session id in the his
   await mockApi(page);
   await page.goto('/t/92');
   await page.getByRole('heading', { name: 'Abstractly evaluate', exact: false }).waitFor();
-  // By role: a Material icon renders its ligature into the accessible tree, so
-  // a text query for a common word can match an icon as well as the heading.
+  // By role: an icon's ligature is text too, and can match a common word.
   await page.getByRole('heading', { name: 'History' }).waitFor();
   // `/t/:id` declares up, so the bar leads with the arrow and names the task.
   await expectUpInTheBar(page);
@@ -203,6 +202,56 @@ test('a task — closed with nothing written since it last moved @ phone width',
     .click();
   await page.getByRole('heading', { name: 'Closed with its text as it was' }).waitFor();
   await expectCleanLayout(page, testInfo, { allow: MD_SCROLLERS });
+});
+
+test('a task — a refused change says why, and a retry that works clears it', async ({
+  page,
+}, testInfo) => {
+  await mockApi(page);
+  let refuse = true;
+  await page.route('**/api/tasks/*', (r) => {
+    if (r.request().method() !== 'PATCH') return r.fulfill({ json: DETAIL });
+    if (refuse)
+      return r.fulfill({ status: 400, json: { error: 'more urgent than #80' } satisfies Refusal });
+    return r.fulfill({ json: { ...DETAIL, changed: ['ranked'] } satisfies Updated });
+  });
+  await page.goto('/t/92');
+  const rank = async () => {
+    await page.getByRole('button', { name: 'P4' }).click();
+    await page.getByRole('menuitem', { name: /^P0/ }).click();
+  };
+  await rank();
+  await expect(page.getByRole('alert')).toHaveText('more urgent than #80');
+  await expectCleanLayout(page, testInfo, { allow: MD_SCROLLERS });
+
+  refuse = false;
+  await rank();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a task — a refused status is not shown as the status', async ({ page }) => {
+  await mockApi(page);
+  await page.route('**/api/tasks/*', (r) =>
+    r.request().method() === 'PATCH'
+      ? r.fulfill({ status: 400, json: { error: 'no' } satisfies Refusal })
+      : r.fulfill({ json: DETAIL }),
+  );
+  await page.goto('/t/92');
+  const status = page.getByRole('radiogroup', { name: 'Status' });
+  await status.getByRole('radio', { name: 'done' }).click();
+  await expect(page.getByRole('alert')).toHaveText('no');
+  await expect(status.getByRole('radio', { name: 'in progress' })).toBeChecked();
+});
+
+test('a task that cannot be read is not shown as the one before it', async ({ page }) => {
+  await mockApi(page);
+  await page.route('**/api/tasks/80', (r) =>
+    r.fulfill({ status: 404, json: { error: 'not found' } satisfies Refusal }),
+  );
+  await page.goto('/t/92');
+  await page.getByRole('link', { name: '#80' }).click();
+  await expect(page.getByRole('alert')).toHaveText('not found');
+  await expect(page.getByRole('heading', { name: DETAIL.subject })).toHaveCount(0);
 });
 
 test('filing a task that names one you just closed @ phone width', async ({ page }, testInfo) => {

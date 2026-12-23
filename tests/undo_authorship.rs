@@ -105,7 +105,7 @@ async fn the_same_id_under_a_different_kind_is_a_different_actor() {
 }
 
 #[tokio::test]
-async fn only_the_last_edit_counts_because_only_one_version_is_kept() {
+async fn the_edit_that_counts_is_the_one_being_reverted() {
     let pool = common::fresh_db().await;
     let (me, them) = (known(&pool, "sess-a").await, known(&pool, "sess-b").await);
     let id = file(&pool, &me).await;

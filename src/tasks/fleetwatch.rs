@@ -182,7 +182,7 @@ pub fn checks(report: &Value) -> Vec<Value> {
             };
             out.push(check(label, format!("{count}"), count as f64, "", "pass"));
         }
-        // A bound: a missed deadline is a change of state everywhere else too.
+        // A verdict here, because none overdue is the expectation.
         if let Some(overdue) = work["overdue"].as_u64() {
             out.push(check(
                 "tasks past their deadline",

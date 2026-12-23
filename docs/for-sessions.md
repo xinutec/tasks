@@ -91,7 +91,7 @@ of this moves a task: everything you hold stays yours.
 
 ```sh
 task start <id>                 # you have picked it up  (shows as - [>])
-task done <id> [--note -]       # finished; the note goes above the body first
+task done <id> [--note -]       # finished; the note goes above the body
 task drop <id> [--reason -]     # closed WITHOUT doing it (shows as - [-])
 task reopen <id>                # back to open — it keeps its holder
 task move <id> me               # take it — `me` is YOU, this conversation
@@ -129,8 +129,7 @@ what is still true sinks to the bottom. The addition is resolved server-side
 against the row it locks, so two conversations adding to one task cannot lose
 each other's text — do NOT rebuild this by reading the body and sending it back.
 
-**`task undo` reverts THE last edit, not YOUR last edit** — one version is kept
-per task. When the last edit was somebody else's it refuses and says whose;
+**`task undo` reverts THE last edit, not YOUR last edit.** When the last edit was somebody else's it refuses and says whose;
 `--anyway` is how to mean it.
 
 **A task you deal with is YOURS, without your having to say so.** Filing one

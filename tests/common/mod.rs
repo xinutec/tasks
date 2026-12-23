@@ -24,9 +24,8 @@ pub(crate) fn test_db_url() -> String {
     })
 }
 
-/// A migrated pool, emptied first: truncated, children before parents, since the
-/// suite shares one database and leftover rows would make counts depend on file
-/// order.
+/// A migrated pool, emptied first: the suite shares one database, and leftover
+/// rows would make counts depend on file order.
 pub(crate) async fn fresh_db() -> MySqlPool {
     let pool = tasks::db::connect(&test_db_url())
         .await
@@ -36,8 +35,7 @@ pub(crate) async fn fresh_db() -> MySqlPool {
     // `&'static str`, and asserting a formatted string safe to save three lines
     // is exactly the audit that bound exists to force.
     for statement in [
-        // Children before parents, so the list shows the shape. `check_run` has no keys
-        // either way; emptied so counts in `tests/checks.rs` don't depend on file order.
+        // Children before parents.
         "DELETE FROM check_run",
         "DELETE FROM command_run",
         "DELETE FROM reported",

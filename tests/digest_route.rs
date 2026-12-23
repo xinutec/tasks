@@ -710,13 +710,10 @@ mod reporting {
             .filter(|r| !r.is_null())
             .expect("the first caller of the hour carries the report");
 
-        // The two that were always there.
         assert!(report.get("commands").is_some(), "{report}");
         assert!(report.get("checks").is_some(), "{report}");
-        // The one that was not. `seed` files four tasks, one of them unheld.
-        let work = report
-            .get("work")
-            .expect("nothing about the WORK reached the wire — see #1252");
+        // `seed` files four tasks, one of them unheld.
+        let work = report.get("work").expect("the backlog is in the report");
         assert_eq!(work["open"], 4, "{work}");
         assert_eq!(work["unheld"], 1, "the pile is its own number: {work}");
         assert_eq!(work["sprawling"], 0, "{work}");
@@ -736,5 +733,112 @@ mod reporting {
             second.get("report").is_none() || second["report"].is_null(),
             "a second caller inside the hour was also handed the job: {second}"
         );
+    }
+}
+
+/// Requests about a conversation the service has never seen.
+mod strangers {
+    use super::*;
+
+    async fn answer(app: &axum::Router, req: Request<Body>) -> StatusCode {
+        app.clone()
+            .oneshot(req)
+            .await
+            .expect("the router answered")
+            .status()
+    }
+
+    fn as_owner(method: &str, uri: &str) -> axum::http::request::Builder {
+        let cookie = create_session(
+            SECRET,
+            &UserSession {
+                user_id: "user".into(),
+                display_name: "User".into(),
+            },
+        );
+        Request::builder()
+            .uri(uri)
+            .method(method)
+            .header("Cookie", format!("session={cookie}"))
+            .header("Content-Type", "application/json")
+    }
+
+    fn focus(session: &str, task: TaskId, minutes: i64) -> Request<Body> {
+        Request::builder()
+            .uri("/api/focus")
+            .method("POST")
+            .header("Authorization", format!("Bearer {TOKEN}"))
+            .header("X-Session-Id", session)
+            .header("Content-Type", "application/json")
+            .body(Body::from(format!(
+                r#"{{"tasks":[{task}],"minutes":{minutes}}}"#
+            )))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_person_cannot_bring_one_into_being() {
+        let pool = common::fresh_db().await;
+        let app = app(pool.clone());
+
+        let read = as_owner("GET", "/api/digest?session=no-such-one")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(answer(&app, read).await, StatusCode::OK);
+        let named = as_owner("PATCH", "/api/sessions/no-such-one")
+            .body(Body::from(r#"{"name":"ghost"}"#))
+            .unwrap();
+        assert_eq!(answer(&app, named).await, StatusCode::NOT_FOUND);
+
+        let known = sessions::list(&pool).await.expect("listing");
+        assert!(known.is_empty(), "{known:?}");
+    }
+
+    #[tokio::test]
+    async fn a_session_may_focus_before_anything_else() {
+        let pool = common::fresh_db().await;
+        seed(&pool).await;
+        let task = repo::list(&pool, &repo::Filter::default())
+            .await
+            .expect("listing")[0]
+            .id;
+        let app = app(pool.clone());
+
+        assert_eq!(
+            answer(&app, focus("sess-new", task, 60)).await,
+            StatusCode::OK
+        );
+        let now = tasks::tasks::focus::current(&pool, "sess-new")
+            .await
+            .expect("reading");
+        assert!(now.is_some(), "the focus was accepted and lost");
+    }
+
+    #[tokio::test]
+    async fn a_period_too_large_to_hold_is_refused() {
+        let pool = common::fresh_db().await;
+        let app = app(pool);
+        assert_eq!(
+            answer(&app, focus("sess-1", TaskId(1), i64::MAX)).await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn a_verb_the_table_cannot_hold_is_the_callers_mistake() {
+        let pool = common::fresh_db().await;
+        let app = app(pool);
+        let req = Request::builder()
+            .uri("/api/commands")
+            .method("POST")
+            .header("Authorization", format!("Bearer {TOKEN}"))
+            .header("X-Session-Id", "sess-1")
+            .header("Content-Type", "application/json")
+            .body(Body::from(
+                serde_json::json!({"verb": "x".repeat(33), "elapsed_ms": 1, "outcome": "ok"})
+                    .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(answer(&app, req).await, StatusCode::BAD_REQUEST);
     }
 }

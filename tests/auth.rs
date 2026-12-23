@@ -179,7 +179,7 @@ mod retry {
 }
 
 /// The proof `exchange_code` demands is made only by a present `state` equal to
-/// the stored one.
+/// the one the browser carries.
 #[test]
 fn the_proof_is_made_only_by_a_present_matching_state() {
     use tasks::nextcloud::identity::StateMatched;
@@ -295,6 +295,7 @@ mod cookies {
         assert!(back.status().is_redirection(), "{}", back.status());
         assert_removed_at_root(&back, "signin");
         let session = cookie_line(&back, tasks::session::COOKIE_NAME);
+        assert!(session.contains("Secure"), "{session}");
         let session = session.split(';').next().unwrap();
 
         let out = send(

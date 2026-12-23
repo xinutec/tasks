@@ -90,7 +90,8 @@ async fn filing_without_priority_names_both_legal_answers() {
 #[tokio::test]
 async fn a_refused_body_answers_in_the_services_own_error_shape() {
     let (_, body) = post(&app(), "/api/tasks", r#"{"subject":"Something"}"#).await;
-    let parsed: serde_json::Value = serde_json::from_str(&body).expect("JSON back: {body}");
+    let parsed: serde_json::Value =
+        serde_json::from_str(&body).unwrap_or_else(|_| panic!("not JSON: {body}"));
     assert!(
         parsed.get("error").and_then(|e| e.as_str()).is_some(),
         "every other error here is {{\"error\": ...}}: {body}"

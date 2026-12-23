@@ -146,9 +146,12 @@
   }
 }
 
-.empty,
-.failed {
+.empty {
   color: var(--mat-sys-on-surface-variant);
+}
+
+.failed {
+  color: var(--mat-sys-error);
 }
 
 // Notes about the task, not parts of it, drawn alike as outlined cards.

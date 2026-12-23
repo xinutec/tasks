@@ -311,7 +311,6 @@ async fn a_drop_is_a_close_too() {
 
 #[tokio::test]
 async fn an_edit_before_the_close_satisfies_it() {
-    // What `task done --note` does: the note lands, then the close.
     let pool = common::fresh_db().await;
     let id = file(&pool, "rewritten").await;
     change(&pool, id, body("what was found")).await;
@@ -320,6 +319,7 @@ async fn an_edit_before_the_close_satisfies_it() {
 
 #[tokio::test]
 async fn an_edit_and_a_close_in_one_change_satisfy_it() {
+    // What `task done --note` sends.
     let pool = common::fresh_db().await;
     let id = file(&pool, "rewritten as it closes").await;
     let both = Change {

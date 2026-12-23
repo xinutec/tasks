@@ -15,9 +15,8 @@ pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(
 /// bodies. The filing check uses it too.
 pub(crate) const DELIBERATION: &str = "1024";
 
-/// The bound for reading a body. Deliberation, not size, makes a read slow. Wider
-/// than [`PATIENCE`] because it runs after the write; not much, because a run
-/// that hits it produced nothing.
+/// The bound for reading a body. Hitting it costs only advice: the write has
+/// landed.
 pub(crate) const READING: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// What this conversation's latest refusal of `subject` named, or `None` when
@@ -66,18 +65,14 @@ pub(crate) async fn open_now(client: &Client) -> Result<(Vec<(TaskId, String)>, 
     Ok((corpus, mine))
 }
 
-/// Every closed task worth reading, as the cached block. A failure costs no
-/// filing (empty list); the skipped count is reported ([`duplicates::worth_reading`]).
-pub(crate) async fn settled_now(client: &Client) -> (Vec<duplicates::Settled>, usize) {
-    let Ok(query) = list_query(true, false, false, false, true, None, None) else {
-        return (Vec::new(), 0);
-    };
+/// Every closed task worth reading, and how many were skipped
+/// ([`duplicates::worth_reading`]).
+pub(crate) async fn settled_now(client: &Client) -> Result<(Vec<duplicates::Settled>, usize)> {
+    let query = list_query(true, false, false, false, true, None, None)?;
     let req = client
         .request(reqwest::Method::GET, "/api/tasks")
         .query(&query);
-    let Ok(Some(all)) = client.send(req).await else {
-        return (Vec::new(), 0);
-    };
+    let all = client.send(req).await?.unwrap_or(json!([]));
     let rows = all.as_array().map(Vec::as_slice).unwrap_or_default();
     let mut kept = Vec::new();
     let mut skipped = 0usize;
@@ -104,7 +99,7 @@ pub(crate) async fn settled_now(client: &Client) -> (Vec<duplicates::Settled>, u
             dropped: status == Status::Dropped,
         });
     }
-    (kept, skipped)
+    Ok((kept, skipped))
 }
 
 /// What a model names, open or closed, as already saying what is being filed.
@@ -232,6 +227,15 @@ pub(crate) async fn call(
         .await
         .with_context(|| format!("no answer in {}s", patience.as_secs()))?
         .context("waiting for claude")?;
+    // It explains itself on stdout, which must not be read as an answer.
+    if !out.status.success() {
+        let why = String::from_utf8_lossy(&out.stdout);
+        bail!(
+            "claude failed ({}): {}",
+            out.status,
+            why.trim().lines().next().unwrap_or("it said nothing")
+        );
+    }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 

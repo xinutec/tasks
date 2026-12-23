@@ -68,6 +68,16 @@ pub async fn touch(pool: &MySqlPool, id: &str, name: Option<&str>) -> Result<()>
     Ok(())
 }
 
+/// Whether the service has seen this session.
+pub async fn exists(pool: &MySqlPool, id: &str) -> Result<bool> {
+    let found: Option<(String,)> = sqlx::query_as("SELECT id FROM sessions WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .context("looking for a session")?;
+    Ok(found.is_some())
+}
+
 /// One party's share of the work. `total` adds what they finished, so `0/56`
 /// reads as a cleared plate, not an idle one. Dropped tasks count in neither.
 #[derive(Debug, Clone, Serialize)]

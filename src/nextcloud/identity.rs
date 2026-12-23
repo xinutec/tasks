@@ -46,8 +46,8 @@ fn with_host(req: reqwest::RequestBuilder, host: &Option<String>) -> reqwest::Re
     }
 }
 
-/// Proof that a callback's `state` equalled the nonce this server stored for
-/// the sign-in. [`exchange_code`] takes one by value and only
+/// Proof that a callback's `state` equalled the one this browser's cookie
+/// carries. [`exchange_code`] takes one by value and only
 /// [`StateMatched::check`] makes one, so no code is redeemed on a path that
 /// skipped the comparison (RFC 6749 §10.12; dev-lint
 /// DL-RUST-OAUTH-EXCHANGE-UNPROVEN checks the shape).
@@ -55,10 +55,10 @@ fn with_host(req: reqwest::RequestBuilder, host: &Option<String>) -> reqwest::Re
 pub struct StateMatched(());
 
 impl StateMatched {
-    /// The proof, when `url_state` is present and equals `stored`.
-    pub fn check(url_state: &str, stored: &str) -> Option<Self> {
+    /// The proof, when `url_state` is present and equals `carried`.
+    pub fn check(url_state: &str, carried: &str) -> Option<Self> {
         use subtle::ConstantTimeEq;
-        let equal: bool = url_state.as_bytes().ct_eq(stored.as_bytes()).into();
+        let equal: bool = url_state.as_bytes().ct_eq(carried.as_bytes()).into();
         (!url_state.is_empty() && equal).then_some(Self(()))
     }
 }
@@ -113,7 +113,7 @@ struct OcsData {
     displayname: String,
 }
 
-/// Look up the granting user's id + display name. The token is consumed here.
+/// Look up the granting user's id and display name.
 pub async fn fetch_user(
     http: &reqwest::Client,
     auth: &AuthConfig,

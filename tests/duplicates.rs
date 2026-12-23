@@ -91,6 +91,12 @@ fn bullets_and_bold_are_wrappers_rather_than_answers() {
 }
 
 #[test]
+fn a_name_in_the_reason_keeps_its_underscores() {
+    let found = parse("#255 -- both are about `check_subject`", &corpus());
+    assert_eq!(found[0].why, "both are about check_subject");
+}
+
+#[test]
 fn an_id_that_was_never_on_the_list_is_not_a_match() {
     // Load-bearing, since the answer refuses filings. A number the model
     // invented — or echoed from the prose it was given — must not be able to
@@ -219,6 +225,12 @@ fn case_and_surrounding_space_do_not_make_a_second_task() {
     assert_eq!(
         same_subject("memory.md IS 21.7KB", &corpus),
         Some(TaskId(859))
+    );
+    let corpus = [(TaskId(860), "Één melding te veel".to_string())];
+    assert_eq!(
+        same_subject("één melding te veel", &corpus),
+        Some(TaskId(860)),
+        "case is folded beyond ASCII, as the licence key folds it"
     );
 }
 
@@ -366,18 +378,6 @@ fn a_closed_row_with_no_body_is_not_read() {
     assert!(worth_reading(true));
 }
 
-/// Closing quickly is NOT the signal: a row dropped within a minute can
-/// carry a complete plan. The filter takes only whether it says anything.
-#[test]
-fn the_filter_cannot_see_how_fast_a_task_closed() {
-    // The signature is the guard: there is no time to pass in, so no future
-    // edit can quietly start rejecting on one.
-    assert!(
-        worth_reading(true),
-        "a row with a body is read whenever it closed"
-    );
-}
-
 /// An id off the closed list is a closed match, and an id off the open list is
 /// an open one — the two arms do different things, so the split is load-bearing.
 #[test]
@@ -440,7 +440,6 @@ fn the_cached_block_carries_the_closed_list_and_no_subject() {
         "{text}"
     );
     assert!(text.contains("689 | done | k8s Dhall model"), "{text}");
-    // Twice: once as the thing that must not be here, once as the reason.
     assert!(
         !text.contains("about to be filed:"),
         "no subject in the cached half"

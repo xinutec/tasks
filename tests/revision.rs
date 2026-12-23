@@ -1,6 +1,6 @@
 //! What an edit replaced, and getting it back: `task_events` says a body changed
-//! but not from what. A task has one complete previous version, restored whole;
-//! a change moving no text leaves none, or `undo` would restore nothing replaced.
+//! but not from what. The previous version is restored whole; a change moving no
+//! text leaves none, or `undo` would restore nothing replaced.
 
 mod common;
 

@@ -10,13 +10,18 @@
 
 use crate::tasks::types::TaskId;
 
-/// The open task with this exact subject, ignoring case and surrounding space
-/// (what a second attempt at one filing varies by).
+/// A subject without what a second attempt at one filing varies: its case and the
+/// space around it.
+pub fn folded(subject: &str) -> String {
+    subject.trim().to_lowercase()
+}
+
+/// The open task with this exact subject, once [`folded`].
 pub fn same_subject(subject: &str, corpus: &[(TaskId, String)]) -> Option<TaskId> {
-    let want = subject.trim();
+    let want = folded(subject);
     corpus
         .iter()
-        .find(|(_, open)| open.trim().eq_ignore_ascii_case(want))
+        .find(|(_, open)| folded(open) == want)
         .map(|(id, _)| *id)
 }
 
@@ -128,9 +133,9 @@ fn ordinal(line: &str) -> &str {
 
 /// Tolerates the wrappers a model adds; a line without an id is not an answer.
 fn one(line: &str) -> Option<Match> {
-    // Emphasis is stripped: printed as plain text it is punctuation.
-    let line: String = line.chars().filter(|c| !"`*_".contains(*c)).collect();
-    let line = line.trim().trim_start_matches(['-', '•', '*']).trim();
+    // Emphasis is stripped, but not `_`, which a name in the reason may hold.
+    let line: String = line.chars().filter(|c| !"`*".contains(*c)).collect();
+    let line = line.trim().trim_start_matches(['-', '•']).trim();
     let line = ordinal(line);
     let line = line.strip_prefix('#').unwrap_or(line);
     let digits: String = line.chars().take_while(char::is_ascii_digit).collect();

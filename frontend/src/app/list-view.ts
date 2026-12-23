@@ -83,20 +83,19 @@ export class ListView {
     { initialValue: EVERYTHING },
   );
 
-  /**
-   * The single holder shown, named from the tasks: arriving from `/who`, you were reading a name.
-   */
   /** The bucket the toggle row shows as selected, or none while one holder is in focus. */
   readonly bucket = computed(() => {
     const who = this.who();
     return who.kind === 'bucket' ? who.bucket : null;
   });
 
+  /** The one holder shown, by name: arriving from `/who`, a name is what was tapped. */
   readonly focused = computed(() => {
     const who = this.who();
     if (who.kind === 'bucket') return null;
-    const match = this.store.tasks().find((task) => inBucket(task.assignee, who, null));
-    // A holder with nothing open still draws its chip, or "Nothing here" says nothing.
+    const known = [...this.store.tasks(), ...(this.store.closed() ?? [])];
+    const match = known.find((task) => inBucket(task.assignee, who, null));
+    // A holder with no task here still draws its chip, or "Nothing here" says nothing.
     return match ? holderLabel(match.assignee) : who.id;
   });
 
@@ -112,7 +111,7 @@ export class ListView {
 
   /**
    * A row draws a holder or a filer, never both: the filer fills the space a pile
-   * task leaves, exactly where a session scanning the pile has to decide.
+   * task leaves, exactly where a person scanning the pile has to decide.
    */
   readonly rows = computed(() =>
     this.shown().map((task) => ({

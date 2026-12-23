@@ -192,11 +192,8 @@ fn the_pile_cap_counts_what_the_focus_left() {
 }
 
 #[test]
-fn no_focus_renders_exactly_what_it_always_did() {
-    // The regression that would matter most: this is what every session sees on
-    // every turn, and almost none of them are ever focused.
+fn a_digest_without_a_focus_does_not_mention_one() {
     let tasks = [mine(1, "a"), piled(2, "b")];
-    assert_eq!(render(&tasks, None), render(&tasks, None));
     assert!(
         !render(&tasks, None).contains("focused"),
         "unfocused digest mentions focus"
@@ -212,7 +209,7 @@ fn a_period_is_read_the_way_somebody_types_one() {
     // A bare number is MINUTES: the unit somebody leaves off is the small one,
     // and `--for 30` read as hours would pass silently.
     assert_eq!(focus::parse("30").unwrap(), Duration::minutes(30));
-    for bad in ["", "soon", "4 hours", "h", "4d"] {
+    for bad in ["", "soon", "4 hours", "h", "4d", "9223372036854775807h"] {
         assert!(focus::parse(bad).is_err(), "{bad:?} was read as a period");
     }
 }

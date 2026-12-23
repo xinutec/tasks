@@ -246,7 +246,7 @@ mod the_work {
         assert_eq!(
             line(&built, "bodies carrying an unaddressed finding")["value"],
             3.0,
-            "the number 0014 exists to move is the one that must not go missing"
+            "whether the sprawl mark works is read off this line"
         );
     }
 

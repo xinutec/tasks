@@ -16,8 +16,8 @@
 //! session the work it handed to others. The bare form includes the pile, as
 //! [`Filter::digest_for`](super::repo::Filter) does, so left-over work is seen.
 //!
-//! Lives in the library, beside `ListQuery` in `routes::api`, so the two
-//! cannot drift.
+//! In the library so `tests/selection.rs` can pin what is sent;
+//! `tests/digest_route.rs` pins what the service makes of it.
 
 use anyhow::{Context, Result};
 

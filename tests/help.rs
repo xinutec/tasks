@@ -109,7 +109,7 @@ fn the_verbs_sessions_reach_for_are_the_verbs_that_work() {
 fn a_field_that_was_removed_is_refused_by_name() {
     let out = nameless(&["add", "anything", "--priority", "P2", "--repo", "tumor"]);
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(said.contains("migration 0004"), "{said}");
+    assert!(said.contains("no repo and no project"), "{said}");
     assert!(!out.status.success());
 }
 

@@ -15,9 +15,7 @@
     @for (row of rows(); track row.kind + (row.id ?? '')) {
       <li [class.quiet]="row.open === 0">
         @if (renaming() === row.id) {
-          <!-- The row becomes the form rather than growing a second one: the
-               name is what is being changed, so it is what should be under the
-               cursor, in the place it will end up. -->
+          <!-- The row becomes the form, so the name is edited where it will end up. -->
           <form class="rename" (ngSubmit)="saveRename(row.id ?? '')">
             <mat-icon aria-hidden="true">smart_toy</mat-icon>
             <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -31,20 +29,14 @@
                 autocomplete="off"
                 cdkFocusInitial
               />
-              <!-- WHICH conversation, which the row was saying until the form replaced
-                   it: an unnamed session's whole label is this uuid.
-
-                   And what it is worth: the name comes from what Claude Code
-                   calls the conversation, sent by the CLI on every command, so
-                   a name set here lasts until that session next runs one. -->
+              <!-- Which conversation, since the form replaced the row that said it; and
+                   how long the name lasts, since the CLI sends Claude Code's own. -->
               <mat-hint>{{ row.id }} — replaced when this session next runs a command</mat-hint>
             </mat-form-field>
             <button mat-icon-button type="button" (click)="cancelRename()" aria-label="Cancel">
               <mat-icon>close</mat-icon>
             </button>
-            <!-- Disabled on blank because the service refuses it: a name that
-                 trims to nothing would be a write reporting success and keeping
-                 the old one. -->
+            <!-- Disabled on blank, which the service refuses. -->
             <button
               mat-icon-button
               type="submit"
@@ -67,13 +59,11 @@
               }
             </span>
             <span class="count">
-              <span class="open">{{ row.open }}</span
-              ><span class="of">/{{ row.total }}</span>
+              <span class="open">{{ row.open }}</span><span class="of">/{{ row.total }}</span>
             </span>
           </a>
-          <!-- Outside the anchor, because a button inside a link is a tap that
-               does two things. Sessions only: the user and the pile are not
-               conversations and have no name to give. -->
+          <!-- Outside the anchor, or one tap does two things. Sessions only: the
+               person and the pile have no name to give. -->
           @if (row.kind === 'session' && row.id) {
             <button
               mat-icon-button
@@ -93,10 +83,8 @@
     <p class="failed">{{ why }}</p>
   }
 
-  <!-- What is left out is said, because a list that silently omits rows reads
-       as a complete one: a session row exists for every conversation that has
-       ever asked for a digest, and all but a handful have never been given
-       anything. `task sessions --all` is the whole table. -->
+  <!-- What is left out is said, or the list reads as complete. Most conversations
+       have never held anything; `task sessions --all` has them. -->
   <p class="key">
     open / everything ever held — a finished task keeps its holder. Conversations that have never
     held anything are not listed.

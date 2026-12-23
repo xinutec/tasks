@@ -1,9 +1,8 @@
 //! Whether `task undo` may restore without `--anyway`.
 //!
-//! **It reverts the task's last edit, not yours.** One version is kept per
-//! task, so with several conversations at work it may be somebody else's edit
-//! that comes back undone. That case is refused, not warned about: it is rare,
-//! so the flag still means something.
+//! **It reverts the task's last edit, not yours**, and with several
+//! conversations at work that may be somebody else's. That case is refused, not
+//! warned about: it is rare, so the flag still means something.
 
 use crate::tasks::types::{Revision, TaskId};
 
@@ -17,8 +16,8 @@ pub fn needs_saying(was: &Revision) -> bool {
 pub fn refusal(was: &Revision, id: TaskId) -> String {
     format!(
         "the last edit to #{id} was {}'s, not yours, made {}. Restoring would revert \
-         THEIR edit — undo puts back the one version this task keeps, whoever displaced it, \
-         and only one is kept. `task show {id} --previous` to read what would come back. \
+         THEIR edit — undo always puts back what the latest edit replaced, whoever made it. \
+         `task show {id} --previous` to read what would come back. \
          If you do mean to revert their edit, re-run with --anyway.",
         was.actor,
         was.at.format("%Y-%m-%d %H:%M UTC")

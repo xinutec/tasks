@@ -5,22 +5,8 @@
 //! A session is identified by `$CLAUDE_CODE_SESSION_ID`, which Claude Code sets
 //! in every shell; `--session` and `$TASKS_SESSION` override it, for scripts.
 //! There is no anonymous mode, for reads either. Tasks are named by number, with
-//! or without the `#` the digest prints.
-//!
-//! ```text
-//! task list [--all|--mine|--pile] [--done] yours and the pile; wider; narrower; spare
-//! task list --handed-out          what you filed and somebody else is holding
-//! task show <id> [--previous]               one task, its prose and its history
-//! task undo <id>                            put back what the last edit replaced
-//! task add <subject> [--body -] [--to me|human|<session>|nobody] [--priority P3]
-//! task start <id> / task done <id> [--to W] move it along
-//! task drop <id>                            close it without doing it
-//! task reopen <id>                          put it back to open
-//! task move <id> me|human|<session>|nobody  hand it over
-//! task edit <id> [--subject S] [--body -] [--priority P0]  change the words, rank it
-//! task digest                              exactly what a prompt receives
-//! task rename <name>                        tell the service what I call myself
-//! ```
+//! or without the `#` the digest prints. The commands are listed by `task --help`
+//! (`cli.rs`).
 
 use std::io::Read;
 
@@ -39,6 +25,7 @@ use tasks::tasks::focus;
 use tasks::tasks::holder::{self, Holder};
 use tasks::tasks::lifecycle;
 use tasks::tasks::reference::TaskRef;
+use tasks::tasks::repo;
 use tasks::tasks::selection::{self, list_query};
 use tasks::tasks::types::{AssigneeKind, Created, Priority, Status, Task, TaskId};
 use tasks::tasks::wait;
@@ -59,6 +46,14 @@ use render::*;
 
 /// The service, by its VPN name.
 const DEFAULT_URL: &str = "https://tasks.xinutec.org";
+
+/// Where the service is: `--url`, then `$TASKS_URL`, then its VPN name.
+fn base(url: Option<String>) -> String {
+    url.or_else(|| std::env::var("TASKS_URL").ok())
+        .unwrap_or_else(|| DEFAULT_URL.to_string())
+        .trim_end_matches('/')
+        .to_string()
+}
 
 /// A `--body` value, with `-` meaning stdin.
 fn body(arg: &str) -> Result<String> {
@@ -140,13 +135,7 @@ async fn main() -> Result<()> {
     let session = cli.session.clone().or_else(session_id);
     let client = Client {
         http: tasks::http::client().context("building the http client")?,
-        base: cli
-            .url
-            .clone()
-            .or_else(|| std::env::var("TASKS_URL").ok())
-            .unwrap_or_else(|| DEFAULT_URL.to_string())
-            .trim_end_matches('/')
-            .to_string(),
+        base: base(cli.url.clone()),
         token: token(),
         called: session.as_deref().and_then(called_now),
         session,
@@ -179,11 +168,7 @@ async fn hook(url: Option<String>) {
     let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
         return;
     };
-    let base = url
-        .or_else(|| std::env::var("TASKS_URL").ok())
-        .unwrap_or_else(|| DEFAULT_URL.to_string())
-        .trim_end_matches('/')
-        .to_string();
+    let base = base(url);
     let body = match tasks::hook::fresh(&home, &session) {
         Some(text) => text,
         None => {
@@ -196,8 +181,8 @@ async fn hook(url: Option<String>) {
     }
 }
 
-/// The service's digest, or `None` on anything at all. Measured at 56–139 ms,
-/// TLS-dominated; the ceiling is an order above, below what a person notices.
+/// The service's digest, or `None` on anything at all. The bound is an order
+/// above what an answer takes, and every prompt waits for it.
 async fn fetch_digest(base: &str, session: &str) -> Option<String> {
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(2))
@@ -216,36 +201,34 @@ async fn fetch_digest(base: &str, session: &str) -> Option<String> {
 
 /// Everything the CLI does, so `main` can time it.
 async fn run(cli: Cli, client: &Client) -> Result<()> {
-    let client = client.clone();
     match cli.command {
-        Command::List(args) => reading::list(&client, cli.json, args).await?,
-        Command::Undo(args) => editing::undo(&client, cli.json, args).await?,
-        Command::Show(args) => reading::show(&client, cli.json, args).await?,
-        Command::Add(args) => filing::add(&client, cli.json, args).await?,
+        Command::List(args) => reading::list(client, cli.json, args).await?,
+        Command::Undo(args) => editing::undo(client, cli.json, args).await?,
+        Command::Show(args) => reading::show(client, cli.json, args).await?,
+        Command::Add(args) => filing::add(client, cli.json, args).await?,
         Command::Start { id } => {
-            patch(&client, cli.json, id, json!({ "status": "doing" })).await?;
+            patch(client, cli.json, id, json!({ "status": "doing" })).await?;
         }
+        // The note travels with the close: written ahead of it, a close that is then
+        // refused leaves the note behind, and the re-run writes it twice.
         Command::Done { id, to, note } => {
-            // The note first, so no task closes silent.
-            written(&client, &id, note.as_deref()).await?;
-            let mut change = json!({ "status": "done" });
+            let mut change = closing("done", note)?;
             if let Some(to) = to {
                 let to = client.resolve(to).await?;
                 change["assignee"] = assignee(&to, client.me()?);
             }
-            patch(&client, cli.json, id, change).await?;
+            patch(client, cli.json, id, change).await?;
         }
         Command::Drop { id, reason } => {
-            written(&client, &id, reason.as_deref()).await?;
-            patch(&client, cli.json, id, json!({ "status": "dropped" })).await?;
+            patch(client, cli.json, id, closing("dropped", reason)?).await?;
         }
         Command::Reopen { id } => {
-            patch(&client, cli.json, id, json!({ "status": "open" })).await?;
+            patch(client, cli.json, id, json!({ "status": "open" })).await?;
         }
         Command::Move { id, to } => {
             let to = client.resolve(to).await?;
             patch(
-                &client,
+                client,
                 cli.json,
                 id,
                 json!({ "assignee": assignee(&to, client.me()?) }),
@@ -253,23 +236,20 @@ async fn run(cli: Cli, client: &Client) -> Result<()> {
             .await?;
         }
 
-        Command::Wait(args) => waiting::wait(&client, args).await?,
-        Command::Edit(args) => editing::edit(&client, cli.json, args).await?,
-        Command::Focus(args) => waiting::focus(&client, cli.json, args).await?,
+        Command::Wait(args) => waiting::wait(client, args).await?,
+        Command::Edit(args) => editing::edit(client, cli.json, args).await?,
+        Command::Focus(args) => waiting::focus(client, cli.json, args).await?,
         // Answered in `main`, before the client exists.
         Command::Hook => {}
         Command::Digest => {
-            let query: Vec<(String, String)> = Vec::new();
-            let req = client
-                .request(reqwest::Method::GET, "/api/digest")
-                .query(&query);
             if cli.json {
                 // Refused: `digest` is plain text by design, and JSON here would invent a shape.
-                bail!(
+                return Err(commands::declined(
                     "digest is plain text by design — it is exactly what a prompt \
-                     receives. `task list --json` is the machine-readable list."
-                );
+                     receives. `task list --json` is the machine-readable list.",
+                ));
             }
+            let req = client.request(reqwest::Method::GET, "/api/digest");
             let text = client.text(req).await?;
             let bytes = text.len();
             println!("{text}");
@@ -295,7 +275,7 @@ async fn run(cli: Cli, client: &Client) -> Result<()> {
             });
         }
 
-        Command::Checks(args) => reading::checks(&client, cli.json, args).await?,
+        Command::Checks(args) => reading::checks(client, cli.json, args).await?,
         Command::Sessions { all } => {
             // Holders by default; `--all` asks for every session, to find a new one's id.
             let path = if all { "/api/sessions" } else { "/api/holders" };
@@ -329,12 +309,12 @@ async fn run(cli: Cli, client: &Client) -> Result<()> {
             if let Some(called) = &client.called
                 && called != &name
             {
-                bail!(
+                return Err(commands::declined(format!(
                     "Claude Code calls this conversation `{called}`, and that is what \
                      the service is told on every command — a rename here would be \
                      replaced by the next one. Rename the conversation itself, and \
                      this follows on its own."
-                );
+                )));
             }
             let req = client
                 .request(reqwest::Method::PATCH, &format!("/api/sessions/{session}"))
@@ -399,21 +379,20 @@ async fn unblocking(client: &Client, blocked: TaskId, filed: TaskId) -> Result<(
     Ok(())
 }
 
-/// The outcome above the body, before closing. No density read: a closing task
-/// isn't about to be rewritten.
-async fn written(client: &Client, id: &TaskRef, note: Option<&str>) -> Result<()> {
-    let Some(note) = note else {
-        return Ok(());
-    };
-    let note = body(note)?;
-    if note.trim().is_empty() {
-        bail!("--note was empty: say what came of it, or leave the flag off");
+/// The change that closes a task, with what came of it added above the body. No
+/// density read follows: a closing task isn't about to be rewritten.
+fn closing(status: &str, note: Option<String>) -> Result<Value> {
+    let mut change = json!({ "status": status });
+    if let Some(note) = note {
+        let note = body(&note)?;
+        if note.trim().is_empty() {
+            return Err(commands::declined(
+                "the note was empty: say what came of it, or leave the flag off",
+            ));
+        }
+        change["prepend"] = json!(note);
     }
-    let req = client
-        .request(reqwest::Method::PATCH, &format!("/api/tasks/{}", id.id()))
-        .json(&json!({ "prepend": note }));
-    client.send(req).await?;
-    Ok(())
+    Ok(change)
 }
 
 /// Change a task. A write that moved nothing says so, as a note, not an error:

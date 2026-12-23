@@ -58,8 +58,8 @@ pub fn breaks_through(task: &Task) -> bool {
     task.overdue || task.urgency() == Some(Priority::P0)
 }
 
-/// A session's focus, if it still applies. Expiry is decided here, not by a
-/// sweep: the row outlives its period so `task focus` can show the last one.
+/// A session's focus, if it still applies. Expiry is decided here: nothing
+/// sweeps the rows.
 pub async fn current(pool: &MySqlPool, session: &str) -> Result<Option<Focus>> {
     let Some(until): Option<Option<NaiveDateTime>> =
         sqlx::query_scalar("SELECT focus_until FROM sessions WHERE id = ?")
@@ -188,36 +188,25 @@ pub fn spell(period: Duration) -> String {
 /// readings of `--for 30` fit under [`MAX`], so the wrong one would pass.
 pub fn parse(text: &str) -> anyhow::Result<Duration> {
     let text = text.trim().to_ascii_lowercase();
-    anyhow::ensure!(!text.is_empty(), "a focus needs a period: --for 4h");
+    anyhow::ensure!(!text.is_empty(), "a period is needed: --for 4h");
+    let unreadable = || anyhow::anyhow!("{text:?} is not a period — try 4h, 90m, 2h30m");
 
     let mut total = Duration::zero();
     let mut digits = String::new();
-    let mut had_unit = false;
-    for c in text.chars() {
-        match c {
-            '0'..='9' => digits.push(c),
-            'h' | 'm' => {
-                let n: i64 = digits
-                    .parse()
-                    .with_context(|| format!("{text:?} is not a period — try 4h, 90m, 2h30m"))?;
-                digits.clear();
-                had_unit = true;
-                total += if c == 'h' {
-                    Duration::hours(n)
-                } else {
-                    Duration::minutes(n)
-                };
+    let unsaid = (!text.ends_with(['h', 'm'])).then_some('m');
+    for c in text.chars().chain(unsaid) {
+        let of: fn(i64) -> Option<Duration> = match c {
+            '0'..='9' => {
+                digits.push(c);
+                continue;
             }
-            _ => anyhow::bail!("{text:?} is not a period — try 4h, 90m, 2h30m"),
-        }
-    }
-    if !digits.is_empty() {
-        let n: i64 = digits
-            .parse()
-            .with_context(|| format!("{text:?} is not a period — try 4h, 90m, 2h30m"))?;
-        total += Duration::minutes(n);
-    } else {
-        anyhow::ensure!(had_unit, "{text:?} is not a period — try 4h, 90m, 2h30m");
+            'h' => Duration::try_hours,
+            'm' => Duration::try_minutes,
+            _ => return Err(unreadable()),
+        };
+        let part = digits.parse().ok().and_then(of).ok_or_else(unreadable)?;
+        total = total.checked_add(&part).ok_or_else(unreadable)?;
+        digits.clear();
     }
     Ok(total)
 }

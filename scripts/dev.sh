@@ -16,7 +16,7 @@ if [[ -n "${DATABASE_URL:-}" ]]; then
     exec nix develop -c cargo run
 fi
 
-exec nix develop -c nix run ../dev-lint#with-test-db -- \
+exec nix develop -c nix run 'git+file:../dev-lint?ref=HEAD#with-test-db' -- \
   --database tasks --user tasks --password tasks --port 3322 \
   --url-env DATABASE_URL -- \
   env STATIC_DIR="${STATIC_DIR:-frontend/dist/tasks-web/browser}" \

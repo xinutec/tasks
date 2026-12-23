@@ -150,7 +150,7 @@ pub(crate) enum Command {
         /// Who holds it after (otherwise the finisher, so lists say who did it).
         #[arg(long)]
         to: Option<To>,
-        /// What came of it, written above the body before it closes, so no task closes
+        /// What came of it, written above the body as it closes, so no task closes
         /// without a word. `--reason` and `--message` work too; `-` reads stdin.
         #[arg(long, aliases = ["reason", "message"])]
         note: Option<String>,
@@ -158,7 +158,7 @@ pub(crate) enum Command {
     /// Close a task without doing it: overtaken, obsolete, decided against. Nobody is credited.
     Drop {
         id: TaskRef,
-        /// Why, written above the body first. A drop without a reason can't be told
+        /// Why, written above the body. A drop without a reason can't be told
         /// from a decision, and a model asked will invent one.
         #[arg(long, aliases = ["note", "message"])]
         reason: Option<String>,
@@ -241,7 +241,6 @@ impl Command {
     }
 }
 
-/// The arguments of `task list`.
 #[derive(clap::Args)]
 pub(crate) struct ListArgs {
     /// Every open task, whoever is holding it.
@@ -267,7 +266,6 @@ pub(crate) struct ListArgs {
     pub(crate) to: Option<To>,
 }
 
-/// The arguments of `task focus`.
 #[derive(clap::Args)]
 pub(crate) struct FocusArgs {
     /// What you are working on; repeat for several. Replaces the set.
@@ -281,7 +279,6 @@ pub(crate) struct FocusArgs {
     pub(crate) clear: bool,
 }
 
-/// The arguments of `task show`.
 #[derive(clap::Args)]
 pub(crate) struct ShowArgs {
     pub(crate) id: TaskRef,
@@ -294,7 +291,6 @@ pub(crate) struct ShowArgs {
     pub(crate) previous: bool,
 }
 
-/// The arguments of `task undo`.
 #[derive(clap::Args)]
 pub(crate) struct UndoArgs {
     pub(crate) id: TaskRef,
@@ -303,7 +299,6 @@ pub(crate) struct UndoArgs {
     pub(crate) anyway: bool,
 }
 
-/// The arguments of `task add`.
 #[derive(clap::Args)]
 #[command(group(clap::ArgGroup::new("rank").required(true).args(["priority", "unassessed"])))]
 pub(crate) struct AddArgs {
@@ -333,7 +328,6 @@ pub(crate) struct AddArgs {
     /// Task ids this one waits for. Repeat for several.
     #[arg(long = "blocked-on")]
     pub(crate) blocked_on: Vec<TaskId>,
-
     /// Task ids this one unblocks, recorded on them once this is filed. Like
     /// `--blocked-on`, the duplicate check doesn't compare against them: a blocker
     /// resembles what it unblocks.
@@ -342,8 +336,8 @@ pub(crate) struct AddArgs {
     /// The day it has to be done by: YYYY-MM-DD.
     #[arg(long)]
     pub(crate) due: Option<NaiveDate>,
-    /// Refused by name: a task has had no repo since migration 0004 (the holder is
-    /// the assignment). clap's `unexpected argument` would suggest a typo.
+    /// Refused by name: a task has no repo, only a holder. clap's `unexpected
+    /// argument` would suggest a typo.
     #[arg(long, hide = true)]
     pub(crate) repo: Option<String>,
     /// The same.
@@ -366,11 +360,11 @@ pub(crate) struct AddArgs {
     /// refusal says which ids `--not-duplicate-of` must name.
     #[arg(long, hide = true)]
     pub(crate) no_duplicate_check: bool,
+    /// Run the duplicate check and stop: nothing is filed.
     #[arg(long, conflicts_with = "not_duplicate_of")]
     pub(crate) check_only: bool,
 }
 
-/// The arguments of `task wait`.
 #[derive(clap::Args)]
 pub(crate) struct WaitArgs {
     /// What to wait for: all of them, not the first.
@@ -382,7 +376,6 @@ pub(crate) struct WaitArgs {
     pub(crate) period: String,
 }
 
-/// The arguments of `task edit`.
 #[derive(clap::Args)]
 pub(crate) struct EditArgs {
     pub(crate) id: TaskRef,
@@ -430,7 +423,6 @@ pub(crate) struct EditArgs {
     pub(crate) no_due: bool,
 }
 
-/// The arguments of `task checks`.
 #[derive(clap::Args)]
 pub(crate) struct ChecksArgs {
     /// How far back to look.

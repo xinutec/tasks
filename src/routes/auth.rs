@@ -20,7 +20,7 @@ pub(crate) fn session_cookie(value: String) -> Cookie<'static> {
     Cookie::build((COOKIE_NAME, value))
         .path("/")
         .http_only(true)
-        // Not `Secure`: isis serves plain http on the wg0 hostPort.
+        .secure(true)
         .same_site(SameSite::Lax)
         .max_age(time::Duration::days(400))
         .build()
@@ -62,7 +62,7 @@ fn pending_cookie(state: String) -> Cookie<'static> {
     Cookie::build((PENDING_COOKIE, state))
         .path("/")
         .http_only(true)
-        // Not `Secure`, for the reason `session_cookie` gives.
+        .secure(true)
         .same_site(SameSite::Lax)
         .max_age(time::Duration::seconds(OAUTH_TTL_SECS))
         .build()

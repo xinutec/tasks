@@ -20,9 +20,6 @@
         } @else if (t.priority) {
           <span class="priority" [class]="t.priority">{{ t.priority }}</span>
         }
-        <!-- The ids ARE drawn here, unlike the list: this is the one screen with
-             room for them, and "what is it waiting for" is the question that
-             brought the reader. Shown only while a blocker is still open. -->
         @if (t.due) {
           <span class="due" [class.overdue]="t.overdue">
             @if (t.overdue) {
@@ -33,6 +30,8 @@
             {{ t.due }}
           </span>
         }
+        <!-- The ids are drawn here, unlike the list, which has no room. Only while a
+             blocker is still open. -->
         @if (t.blocked) {
           <span class="blocked">
             <mat-icon>block</mat-icon>
@@ -49,11 +48,12 @@
       <!-- A dropped task matches none of the three, so none is selected. Each
            status has its own icon, so the check mark would be a second one. -->
       <mat-button-toggle-group
+        #stage="matButtonToggleGroup"
         aria-label="Status"
         hideSingleSelectionIndicator
         [value]="t.status"
         [disabled]="saving()"
-        (change)="setStatus($event.value)"
+        (change)="setStatus($event.value, stage)"
       >
         @for (status of statuses; track status) {
           <mat-button-toggle [value]="status">
@@ -63,9 +63,7 @@
         }
       </mat-button-toggle-group>
 
-      <!-- Ranking it. Beside the move rather than among the status buttons:
-           the status says where a task IS and this says when it should be
-           picked up, and putting them in one row read as five more states. -->
+      <!-- Apart from the status buttons: in one row they read as five more states. -->
       <button mat-stroked-button [matMenuTriggerFor]="rank" [disabled]="saving()">
         <mat-icon>low_priority</mat-icon>
         {{ t.priority ?? 'unranked' }}
@@ -78,10 +76,8 @@
         }
       </mat-menu>
 
-      <!-- The move. One control, and every destination in one menu: who holds
-           a task is a single question with a small closed set of answers, and
-           splitting it into "assign" and "unassign" would make handing it back
-           a different verb from handing it over. -->
+      <!-- Every destination in one menu, so handing back is the same act as handing
+           over. -->
       <button mat-stroked-button [matMenuTriggerFor]="move" [disabled]="saving()" class="move">
         <mat-icon>swap_horiz</mat-icon>
         {{ holder(t.assignee) }}
@@ -108,9 +104,8 @@
         }
       </mat-menu>
 
-      <!-- Dropping is behind a menu, not to hide it: the three status buttons
-           are a progression a task moves along, and this is the other exit. A
-           fourth button would also push the row past a phone's edge. -->
+      <!-- Behind a menu because it is not a step of the progression, and a fourth
+           button would push the row past a phone's edge. -->
       <button
         mat-icon-button
         [matMenuTriggerFor]="more"
@@ -120,9 +115,8 @@
         <mat-icon>more_vert</mat-icon>
       </button>
       <mat-menu #more="matMenu">
-        <!-- "not done" rather than nothing: the verb alone reads as *delete*, and
-             this deletes nothing. The menu is right-anchored, so the label sizes
-             it — longer wordings run flush to the panel's edge on a phone. -->
+        <!-- "not done", because the verb alone reads as delete. Longer wordings run
+             flush to the panel's edge on a phone. -->
         <button mat-menu-item [disabled]="t.status === 'dropped'" (click)="drop()">
           <mat-icon>cancel</mat-icon>
           <span>Drop it — not done</span>
@@ -132,6 +126,9 @@
 
     @if (saving()) {
       <mat-progress-bar mode="indeterminate" />
+    }
+    @if (failed(); as why) {
+      <p class="failed" role="alert">{{ why }}</p>
     }
 
     @if (t.body_html) {
@@ -183,8 +180,8 @@
       }
     }
 
-    <!-- **Under the body, because it is about the body.** Shown on every open
-         until an edit makes the body smaller. -->
+    <!-- Under the body, because it is about the body. Shown until an edit makes the
+         body smaller. -->
     @if (t.sprawl_said) {
       <mat-card appearance="outlined" class="note sprawl">
         <mat-card-header>
@@ -196,8 +193,7 @@
       </mat-card>
     }
 
-    <!-- Offered only where there is something to put back, and never as one
-         tap: the first shows what would come back, the second does it. -->
+    <!-- Two taps: the first shows what would come back, the second does it. -->
     @if (t.restorable) {
       @if (previous(); as was) {
         <mat-card appearance="outlined" class="note previous">
@@ -238,7 +234,7 @@
       <section class="history">
         <h2>History</h2>
         <ul>
-          @for (event of t.events; track event.at + event.kind) {
+          @for (event of t.events; track $index) {
             <li>
               <span class="when">{{ event.at | date: 'd MMM HH:mm' }}</span>
               <span class="actor">{{ event.actor }}</span>
@@ -253,5 +249,5 @@
     }
   </article>
 } @else if (failed(); as why) {
-  <p class="failed">{{ why }}</p>
+  <p class="failed" role="alert">{{ why }}</p>
 }

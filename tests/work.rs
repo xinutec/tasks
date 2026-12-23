@@ -64,12 +64,10 @@ async fn an_empty_tracker_counts_zero_of_everything() {
 
 #[tokio::test]
 async fn a_closed_task_is_not_standing() {
-    // `still_open!` — open and doing, and nothing else. A count that used
-    // `status <> 'done'` would keep the dropped ones, which is the exact bug
-    // `digest.rs` records: one edit, nothing fails, the numbers are just wrong.
+    // `status <> 'done'` would keep the dropped one, and fail nothing else.
     let pool = common::fresh_db().await;
     seen(&pool).await;
-    let open = file(&pool, "still to do", Some(held())).await;
+    file(&pool, "still to do", Some(held())).await;
     let gone = file(&pool, "dropped", Some(held())).await;
     repo::update(
         &pool,
@@ -88,7 +86,6 @@ async fn a_closed_task_is_not_standing() {
         now.open, 1,
         "a dropped task is closed and must not be counted"
     );
-    let _ = open;
 }
 
 #[tokio::test]
@@ -250,6 +247,6 @@ async fn the_sprawl_backlog_is_the_number_this_module_was_built_for() {
     assert_eq!(
         work::standing(&pool).await.expect("counting").sprawling,
         1,
-        "a flagged body is not being counted, so nothing charts whether 0014 works"
+        "a flagged body is not being counted"
     );
 }

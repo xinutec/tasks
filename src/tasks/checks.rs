@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{MySqlConnection, MySqlPool};
 
 use crate::error::AppError;
+use crate::tasks::duplicates::folded;
 use crate::tasks::repo::parse_ids;
 use crate::tasks::types::TaskId;
 use crate::wire::RequiredKeys;
@@ -19,7 +20,7 @@ type Result<T> = std::result::Result<T, AppError>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
-    /// Before a filing, against every open title.
+    /// Before a filing, against every other title, open and closed.
     Filing,
     /// After an edit, against the one body that has grown.
     Density,
@@ -99,7 +100,7 @@ pub struct Run {
 pub fn subject_key(subject: &str) -> String {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
-    hash.update(subject.trim().to_lowercase().as_bytes());
+    hash.update(folded(subject).as_bytes());
     hex::encode(hash.finalize())
 }
 
@@ -298,8 +299,8 @@ pub struct Tally {
     pub worst_ms: u32,
 }
 
-/// Nearest rank, on a slice that is already sorted.
-fn rank(sorted: &[u32], part: f64) -> u32 {
+/// Nearest rank, on a slice that is already sorted; 0 for an empty one.
+pub(super) fn nearest_rank(sorted: &[u32], part: f64) -> u32 {
     if sorted.is_empty() {
         return 0;
     }
@@ -327,8 +328,8 @@ pub fn tally(runs: &[Ran]) -> Vec<Tally> {
                 spoke: count(Outcome::Spoke),
                 timeout: count(Outcome::Timeout),
                 error: count(Outcome::Error),
-                median_ms: rank(&spent, 0.5),
-                p90_ms: rank(&spent, 0.9),
+                median_ms: nearest_rank(&spent, 0.5),
+                p90_ms: nearest_rank(&spent, 0.9),
                 worst_ms: *spent.last().unwrap_or(&0),
             })
         })

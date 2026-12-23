@@ -18,6 +18,7 @@ const SESSION_TTL_DAYS: i64 = 30;
 
 /// A cookie is re-minted only when its expiry would move by more than this.
 const RENEW_INTERVAL_HOURS: i64 = 1;
+
 pub const COOKIE_NAME: &str = "session";
 
 #[derive(Clone, Debug)]
@@ -64,37 +65,34 @@ pub fn create_session(secret: &str, user: &UserSession) -> String {
     sign_value(secret, &payload)
 }
 
+/// What a cookie claims, unless it is forged or expired.
+fn claims(secret: &str, signed: &str) -> Option<Claims> {
+    let payload = verify_value(secret, signed)?;
+    let claims: Claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
+    (claims.x >= Utc::now().timestamp()).then_some(claims)
+}
+
+impl From<Claims> for UserSession {
+    fn from(claims: Claims) -> Self {
+        Self {
+            user_id: claims.u,
+            display_name: claims.d,
+        }
+    }
+}
+
 /// A valid cookie re-minted to expire a month from now, or `None` when it is
 /// forged, expired, or would move by an hour or less.
 pub fn renewed(secret: &str, signed: &str) -> Option<String> {
-    let payload = verify_value(secret, signed)?;
-    let claims: Claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
-    let now = Utc::now();
-    if claims.x < now.timestamp() {
-        return None;
-    }
-    let fresh = (now + Duration::days(SESSION_TTL_DAYS)).timestamp();
+    let claims = claims(secret, signed)?;
+    let fresh = (Utc::now() + Duration::days(SESSION_TTL_DAYS)).timestamp();
     if fresh - claims.x <= Duration::hours(RENEW_INTERVAL_HOURS).num_seconds() {
         return None;
     }
-    Some(create_session(
-        secret,
-        &UserSession {
-            user_id: claims.u,
-            display_name: claims.d,
-        },
-    ))
+    Some(create_session(secret, &claims.into()))
 }
 
 /// Resolve a signed cookie back to a session (None if forged or expired).
 pub fn get_session(secret: &str, signed: &str) -> Option<UserSession> {
-    let payload = verify_value(secret, signed)?;
-    let claims: Claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
-    if claims.x < Utc::now().timestamp() {
-        return None;
-    }
-    Some(UserSession {
-        user_id: claims.u,
-        display_name: claims.d,
-    })
+    claims(secret, signed).map(Into::into)
 }
