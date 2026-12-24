@@ -86,6 +86,7 @@ mod retry {
                 allowed_users: vec!["allowed-user".into()],
             }),
             agent_token: None,
+            reader_token: None,
         };
         let pool = sqlx::MySqlPool::connect_lazy("mysql://unused@127.0.0.1/unused")
             .expect("a lazy pool never connects");

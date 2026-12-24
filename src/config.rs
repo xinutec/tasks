@@ -23,6 +23,10 @@ pub struct Config {
     /// same file and names itself with `X-Session-Id`. Never rely on it to tell
     /// sessions apart.
     pub agent_token: Option<String>,
+
+    /// The secret another app presents to read the person's open tasks, and only
+    /// that ([`crate::access::Reader`]). None closes the route.
+    pub reader_token: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -87,6 +91,7 @@ impl Config {
             static_dir: env_set("STATIC_DIR"),
             auth,
             agent_token: env_set("AGENT_TOKEN"),
+            reader_token: env_set("READER_TOKEN"),
         })
     }
 

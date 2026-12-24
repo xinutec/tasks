@@ -36,6 +36,7 @@ fn app(pool: MySqlPool) -> axum::Router {
             allowed_users: vec!["user".into()],
         }),
         agent_token: Some(TOKEN.into()),
+        reader_token: None,
     };
     routes::router(AppState::new(cfg, pool, reqwest::Client::new()))
 }

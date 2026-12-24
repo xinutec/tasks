@@ -425,6 +425,7 @@ flake cannot rot unnoticed between switches.
 | --- | --- | --- |
 | Nextcloud session cookie | the person | everything but a focus, which belongs to a conversation |
 | `AGENT_TOKEN` + `X-Session-Id` | that session | everything, but it may rename and focus only itself |
+| `READER_TOKEN` | another app (Life) | `GET /api/person/tasks`: the person's open tasks, without prose |
 
 **The actor is derived from the credential, never from the request body.** A
 write says what to change, not who is changing it, so a session cannot file
@@ -435,6 +436,10 @@ on the Mac reads the same file, so one can act as another by declaring a
 different id. No boundary is lost — they run as one user and can read each
 other's transcripts anyway — but it must never be relied on as per-session
 authentication.
+
+**`READER_TOKEN` is not a weaker `AGENT_TOKEN`.** It is no viewer at all, so every
+other route refuses it, and whose tasks it reads is decided here, not asked. That
+is what makes it fit for an app on the public internet to hold.
 
 ## Run (dev, Mac)
 
@@ -455,6 +460,7 @@ proxies `/api` to `127.0.0.1:8092` for UI work.
 | `BIND_ADDR` | `0.0.0.0:8092` | listen address |
 | `STATIC_DIR` | unset | built SPA to serve; unset = API-only |
 | `AGENT_TOKEN` | unset | the shared secret a session presents; unset = the agent API is closed |
+| `READER_TOKEN` | unset | the secret another app presents to read the person's open tasks; unset = that route is closed |
 | `SESSION_SECRET` | unset | enables the browser wall; HMAC key for cookies |
 | `NC_BASE_URL` / `NC_CLIENT_ID` / `NC_CLIENT_SECRET` / `NC_REDIRECT_URI` | — | NC OAuth2 client (required once the wall is up) |
 | `NC_INTERNAL_URL` | unset | server-side NC base (cluster Service DNS; sends `Host:` of `NC_BASE_URL`) — the isis hairpin fix |

@@ -32,6 +32,7 @@ fn config(database_url: &str) -> Config {
             allowed_users: vec!["user".into()],
         }),
         agent_token: Some(TOKEN.into()),
+        reader_token: None,
     }
 }
 

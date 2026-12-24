@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::IntoResponse;
 use serde::{Deserialize, Serialize};
 
-use crate::access::{Access, SeenAs, Viewer};
+use crate::access::{Access, Reader, SeenAs, Viewer};
 use crate::digest;
 use crate::error::AppError;
 use crate::sessions;
@@ -17,7 +17,7 @@ use crate::tasks::commands;
 use crate::tasks::focus;
 use crate::tasks::lifecycle;
 use crate::tasks::repo::{self, Change, Filter, NewTask};
-use crate::tasks::types::{Created, Revision, Task, TaskDetail, TaskId, Updated};
+use crate::tasks::types::{Created, Priority, Revision, Task, TaskDetail, TaskId, Updated};
 use crate::tasks::work;
 use crate::wire::{RequiredKeys, Wire};
 
@@ -180,6 +180,49 @@ pub async fn list(
         handed_out_by: q.handed_out,
     };
     Ok(Json(repo::list(&app.db, &filter).await?))
+}
+
+/// A task as another app sees it: these fields, so one added to [`Task`] does not
+/// leave with it.
+#[derive(Serialize)]
+pub struct PersonTask {
+    id: TaskId,
+    subject: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    priority: Option<Priority>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    escalated_to: Option<Priority>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    due: Option<chrono::NaiveDate>,
+    overdue: bool,
+    blocked: bool,
+}
+
+/// The person's open tasks, for another app. Whose is this service's to say, so
+/// the request carries no filter.
+pub async fn person_tasks(
+    Reader: Reader,
+    State(app): State<AppState>,
+) -> Result<Json<Vec<PersonTask>>, AppError> {
+    let filter = Filter {
+        person: Some(app.cfg.person().to_string()),
+        ..Filter::default()
+    };
+    let tasks = repo::list(&app.db, &filter).await?;
+    Ok(Json(
+        tasks
+            .into_iter()
+            .map(|task| PersonTask {
+                id: task.id,
+                subject: task.subject,
+                priority: task.priority,
+                escalated_to: task.escalated_to,
+                due: task.due,
+                overdue: task.overdue,
+                blocked: task.blocked,
+            })
+            .collect(),
+    ))
 }
 
 pub async fn detail(

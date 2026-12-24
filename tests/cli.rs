@@ -55,6 +55,7 @@ impl Machine {
                 allowed_users: vec!["user".into()],
             }),
             agent_token: Some(TOKEN.into()),
+            reader_token: None,
         };
         let app = routes::router(AppState::new(cfg, pool.clone(), reqwest::Client::new()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

@@ -226,6 +226,7 @@ async fn filing_through_the_api_names_what_this_session_just_closed() {
             allowed_users: vec!["user".into()],
         }),
         agent_token: Some(TOKEN.into()),
+        reader_token: None,
     };
     let app = routes::router(AppState::new(cfg, pool, reqwest::Client::new()));
 

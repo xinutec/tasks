@@ -9,6 +9,8 @@
 //! ([`crate::config::Config::agent_token`]). With auth unconfigured every
 //! request is the local owner, and the agent API stays closed unless its token
 //! is set.
+//!
+//! Another app may hold a third credential, which reads one list ([`Reader`]).
 
 use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
@@ -88,19 +90,21 @@ const NAMELESS: &str = "the agent token is accepted, but nothing says which conv
                         it is for — send X-Session-Id, or use a `task` CLI new enough to \
                         read $CLAUDE_CODE_SESSION_ID";
 
-fn agent(app: &AppState, parts: &Parts) -> Offered {
-    let Some(expected) = app.cfg.agent_token.as_deref() else {
-        return Offered::Nothing;
-    };
+/// Whether the request bears this secret; an unset one admits nothing.
+fn bears(parts: &Parts, secret: Option<&str>) -> bool {
     let offered = parts
         .headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "));
-    let Some(offered) = offered else {
-        return Offered::Nothing;
-    };
-    if !bool::from(offered.as_bytes().ct_eq(expected.as_bytes())) {
+    match (offered, secret) {
+        (Some(offered), Some(secret)) => offered.as_bytes().ct_eq(secret.as_bytes()).into(),
+        _ => false,
+    }
+}
+
+fn agent(app: &AppState, parts: &Parts) -> Offered {
+    if !bears(parts, app.cfg.agent_token.as_deref()) {
         return Offered::Nothing;
     }
     parts
@@ -162,6 +166,26 @@ where
         match resolve(&app, parts)? {
             Viewer::Owner(user) => Ok(OwnerOnly(user)),
             Viewer::Session(_) => Err(AppError::Forbidden),
+        }
+    }
+}
+
+/// Extractor: another app holding `READER_TOKEN`. Not a [`Viewer`], every one of
+/// which may write: a route opens to this key only by asking for it.
+pub struct Reader;
+
+impl<S> FromRequestParts<S> for Reader
+where
+    AppState: FromRef<S>,
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let app = AppState::from_ref(state);
+        match bears(parts, app.cfg.reader_token.as_deref()) {
+            true => Ok(Reader),
+            false => Err(AppError::Unauthorized("not authenticated")),
         }
     }
 }

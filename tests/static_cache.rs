@@ -49,6 +49,7 @@ async fn cache_control(path: &str) -> (StatusCode, String) {
         // auth config here would only invite a redirect to explain.
         auth: None,
         agent_token: None,
+        reader_token: None,
     };
     let pool = MySqlPool::connect_lazy(&cfg.database_url).expect("a lazy pool");
     let res = routes::router(AppState::new(cfg, pool, reqwest::Client::new()))
@@ -115,6 +116,7 @@ async fn a_revalidated_asset_is_still_told_it_may_be_kept() {
         static_dir: Some(dir.0.to_string_lossy().into_owned()),
         auth: None,
         agent_token: None,
+        reader_token: None,
     };
     let pool = MySqlPool::connect_lazy(&cfg.database_url).expect("a lazy pool");
     let app = routes::router(AppState::new(cfg, pool, reqwest::Client::new()));

@@ -32,6 +32,7 @@ fn app(agent_token: Option<&str>) -> axum::Router {
             allowed_users: vec!["user".into()],
         }),
         agent_token: agent_token.map(str::to_string),
+        reader_token: None,
     };
     let pool = MySqlPool::connect_lazy(&cfg.database_url).expect("a lazy pool");
     routes::router(AppState::new(cfg, pool, reqwest::Client::new()))

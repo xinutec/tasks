@@ -69,6 +69,8 @@ pub fn router(state: AppState) -> Router {
         .route("/tasks", get(api::list).post(api::create))
         .route("/tasks/{id}", get(api::detail).patch(api::update))
         .route("/tasks/{id}/previous", get(api::previous))
+        // Another app's door, and the only one its key opens.
+        .route("/person/tasks", get(api::person_tasks))
         .route("/sessions", get(api::session_list))
         .route("/holders", get(api::holders))
         .route("/sessions/{id}", patch(api::rename))
