@@ -721,6 +721,24 @@ mod reporting {
     }
 
     #[tokio::test]
+    async fn a_part_that_cannot_be_read_is_left_out_and_never_zero() {
+        let pool = common::fresh_db().await;
+        seed(&pool).await;
+        // An outcome this version does not know: `checks::recent` refuses the read.
+        sqlx::query(
+            "INSERT INTO check_run (ran_at, kind, session, input_chars, elapsed_ms, outcome) \
+             VALUES (NOW(), 'filing', 'sess-0', 1, 1, 'pondered')",
+        )
+        .execute(&pool)
+        .await
+        .expect("a newer version's row");
+
+        let report = command_ran(&app(pool), "sess-1").await["report"].clone();
+        assert!(report.get("checks").is_none(), "{report}");
+        assert_eq!(report["work"]["open"], 4, "the rest still goes: {report}");
+    }
+
+    #[tokio::test]
     async fn only_one_caller_an_hour_pays_for_it() {
         // The guard that keeps this off the hot path. Every command posts
         // here, so the second caller must get nothing.

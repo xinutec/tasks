@@ -270,7 +270,7 @@ async fn entering_and_reading_back_a_focus() {
         .expect("reading")
         .expect("a focus");
     assert_eq!(now.tasks, set(&[one, two]));
-    assert!(now.holds_at(Utc::now()));
+    assert!(now.until > Utc::now());
 }
 
 #[tokio::test]

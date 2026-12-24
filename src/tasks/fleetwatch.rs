@@ -17,8 +17,8 @@ const URL: &str = "https://fleetwatch.xinutec.org/api/reports";
 const KEYCHAIN_ITEM: &str = "fleetwatch-ingest-token";
 
 /// The ingest token. None means this machine doesn't report: not an error.
-fn token() -> Option<String> {
-    let out = std::process::Command::new("security")
+async fn token() -> Option<String> {
+    let out = tokio::process::Command::new("security")
         .args([
             "find-generic-password",
             "-s",
@@ -28,6 +28,7 @@ fn token() -> Option<String> {
             "-w",
         ])
         .output()
+        .await
         .ok()?;
     if !out.status.success() {
         return None;
@@ -198,7 +199,7 @@ pub fn checks(report: &Value) -> Vec<Value> {
 
 /// Send it, and never let sending it cost the command anything.
 pub async fn send(http: &reqwest::Client, report: &Value) -> Result<()> {
-    let Some(token) = token() else {
+    let Some(token) = token().await else {
         return Ok(());
     };
     let checks = checks(report);

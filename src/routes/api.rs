@@ -443,22 +443,27 @@ pub async fn command_ran(
     };
     commands::record(&app.db, session, &run).await?;
     // Handed back with this write, so reporting costs no extra request.
-    let due = commands::due_to_report(&app.db).await.unwrap_or(false);
+    let due = measured(commands::due_to_report(&app.db).await).unwrap_or(false);
     if !due {
         return Ok(Json(Carry { report: None }));
     }
-    let window = commands::recent(&app.db, 1).await.unwrap_or_default();
-    let checks = checks::recent(&app.db, 1).await.unwrap_or_default();
-    // Absent, not zero, when the count fails: zero is a real reading.
-    let work = work::standing(&app.db).await.ok();
+    let window = measured(commands::recent(&app.db, 1).await);
+    let checks = measured(checks::recent(&app.db, 1).await);
     Ok(Json(Carry {
         report: Some(Report {
             interval_s: commands::REPORTING_INTERVAL_S,
-            commands: commands::tally(&window),
-            checks: checks::tally(&checks),
-            work,
+            commands: window.map(|w| commands::tally(&w)),
+            checks: checks.map(|c| checks::tally(&c)),
+            work: measured(work::standing(&app.db).await),
         }),
     }))
+}
+
+/// A part of the report, or nothing when it could not be read: zero is a real
+/// reading. Never the command's failure: that is recorded already.
+fn measured<T>(part: Result<T, AppError>) -> Option<T> {
+    part.inspect_err(|e| tracing::error!("left out of the timings: {e:#}"))
+        .ok()
 }
 
 /// Usually empty: one caller per window carries the report ([`commands::due_to_report`]).
@@ -473,9 +478,12 @@ pub struct Carry {
 pub struct Report {
     /// How long silence is tolerated belongs to the measurement, not the caller.
     interval_s: u64,
-    commands: Vec<commands::Tally>,
-    checks: Vec<checks::Tally>,
-    /// The backlog, not the tool. Absent when it couldn't be counted.
+    // Each absent when it could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commands: Option<Vec<commands::Tally>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checks: Option<Vec<checks::Tally>>,
+    /// The backlog, not the tool.
     #[serde(skip_serializing_if = "Option::is_none")]
     work: Option<work::Tally>,
 }

@@ -38,12 +38,7 @@ pub struct Focus {
 }
 
 impl Focus {
-    /// Whether it still applies at `now` (an argument, for tests).
-    pub fn holds_at(&self, now: DateTime<Utc>) -> bool {
-        Self::live_at(self.until, now)
-    }
-
-    /// The rule on a bare timestamp, so [`current`] needn't spell its own copy.
+    /// Whether a focus until then still applies at `now`.
     pub fn live_at(until: DateTime<Utc>, now: DateTime<Utc>) -> bool {
         until > now
     }

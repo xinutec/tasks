@@ -907,7 +907,7 @@ pub async fn create(pool: &MySqlPool, new: NewTask, actor: &Actor) -> Result<Tas
     .bind(&new.body)
     .bind(new.priority.stored())
     .bind(new.due)
-    .bind(kind.as_str())
+    .bind(kind)
     .bind(person)
     .bind(session)
     .execute(&mut *tx)
@@ -1302,7 +1302,7 @@ impl Writing<'_> {
             "UPDATE tasks SET assignee_kind = ?, assignee_person = ?, assignee_session = ? \
              WHERE id = ?",
         )
-        .bind(kind.as_str())
+        .bind(kind)
         .bind(person)
         .bind(session)
         .bind(self.id)
