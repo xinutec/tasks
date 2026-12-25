@@ -1,150 +1,38 @@
-.lede {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  flex-wrap: wrap;
+@use '@angular/material' as mat;
 
-  .all {
-    font: var(--mat-sys-label-large);
-    color: var(--mat-sys-on-surface-variant);
-  }
+:host {
+  // The numbers are what this screen is for: text size, where Material sets a label.
+  @include mat.list-overrides(
+    (
+      list-item-trailing-supporting-text-size: var(--mat-sys-body-large-size),
+    )
+  );
 }
 
-.holders {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-
-  li {
-    // The `li` lays the link and the rename button side by side. The anchor
-    // keeps its own flex — see below — and takes the space the button leaves.
-    display: flex;
-    align-items: center;
-    border-bottom: 1px solid var(--mat-sys-outline-variant);
-
-    // A session holding nothing is still worth a row — it says who exists —
-    // but it should not compete with the ones that do.
-    &.quiet .name,
-    &.quiet .open {
-      color: var(--mat-sys-on-surface-variant);
-    }
-  }
-
-  // **The row's layout lives on the anchor, not on the `li`.** An `<a>` is
-  // inline by default, so flex on the `li` alone would stack the icon, name and
-  // count vertically. The whole row is the tap target on purpose: a count is
-  // not a thing to aim at on a phone.
-  a {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 4px;
-    color: inherit;
-    text-decoration: none;
-    // Takes what the edit button leaves, and `min-width: 0` so a long name is
-    // clipped rather than pushing the button off the right edge.
-    flex: 1 1 auto;
-    min-width: 0;
-
-    &:hover,
-    &:focus-visible {
-      background: var(--mat-sys-surface-container-high);
-    }
-  }
-
-  .edit {
-    flex: 0 0 auto;
-    color: var(--mat-sys-on-surface-variant);
-  }
-
-  // Naming replaces the row rather than sitting beside it, so it gets the full
-  // width — a name field squeezed next to a count is a field you cannot read
-  // what you typed in.
-  .rename {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 4px 0;
-
-    mat-form-field {
-      flex: 1 1 auto;
-      min-width: 0;
-    }
-
-    // The id under the field, at the size the row's own handle uses. One line:
-    // a two-line hint overflows Material's subscript slot onto what is below.
-    mat-hint {
-      font: var(--mat-sys-label-small);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-  }
-
-  mat-icon {
-    flex: 0 0 auto;
-    color: var(--mat-sys-on-surface-variant);
-  }
-}
-
-.who {
-  // `min-width: 0` and nothing else. A flex item will not shrink below its
-  // content without it, so a 36-character uuid would push the count off a phone
-  // instead of being clipped. `overflow-wrap: anywhere` is NOT the answer here:
-  // it makes the column as narrow as one character when the parent measures.
-  min-width: 0;
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-
-  .name {
-    font: var(--mat-sys-body-large);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .handle {
-    font: var(--mat-sys-label-small);
-    color: var(--mat-sys-on-surface-variant);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+.key {
+  margin: 8px 16px 0;
+  text-align: end;
+  font: var(--mat-sys-label-medium);
+  color: var(--mat-sys-on-surface-variant);
 }
 
 .count {
-  flex: 0 0 auto;
-  // Tabular figures so the column of counts lines up rather than jittering by
-  // the width of a 1.
+  // The column of numbers lines up.
   font-variant-numeric: tabular-nums;
-
-  .open {
-    font: var(--mat-sys-title-medium);
-  }
-
-  .of {
-    font: var(--mat-sys-body-medium);
-    color: var(--mat-sys-on-surface-variant);
-  }
 }
 
-.empty,
-.key {
+// Still worth a row, since it says who exists, but not competing with the ones
+// that hold something.
+.quiet {
+  opacity: 0.6;
+}
+
+.empty {
   font: var(--mat-sys-body-medium);
   color: var(--mat-sys-on-surface-variant);
 }
 
-// Under the list rather than inside the row: the row is already a form, and a
-// message that displaces the field pushes what you typed out from under the
-// cursor.
 .failed {
   font: var(--mat-sys-body-medium);
   color: var(--mat-sys-error);
-  margin-top: 12px;
-}
-
-.key {
-  margin-top: 12px;
 }

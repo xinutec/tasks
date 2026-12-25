@@ -48,15 +48,10 @@ export function holderLabel(assignee: Assignee): string {
   return said(assignee.name) ?? said(assignee.id) ?? 'nobody';
 }
 
-/** The same rule for a session row, whose fields are loose. */
-export function sessionLabel(session: { id: string; name?: string }): string {
-  return holderLabel({ kind: 'session', id: session.id, name: session.name });
-}
+/** The four buckets the list filters by, the one it opens on first. */
+export type Bucket = 'mine' | 'all' | 'sessions' | 'pile';
 
-/** The four buckets the list filters by, and what each means. */
-export type Bucket = 'all' | 'mine' | 'sessions' | 'pile';
-
-export const BUCKETS: Bucket[] = ['all', 'mine', 'sessions', 'pile'];
+export const BUCKETS: Bucket[] = ['mine', 'all', 'sessions', 'pile'];
 
 export const WHO_LABEL: Record<Bucket, string> = {
   all: 'everything',
@@ -69,14 +64,19 @@ export const WHO_LABEL: Record<Bucket, string> = {
  * What the list is filtered to: a bucket, or one holder (so `/who` can open on
  * one). Prefixed `session:`/`person:` so an id can never collide with a bucket
  * word; the pile is the `pile` bucket only. Parsed at the edge, so an unknown
- * `?who=` is tested as "everything".
+ * `?who=` is tested as the default.
  */
 export type Who =
   | { kind: 'bucket'; bucket: Bucket }
   | { kind: 'session'; id: string }
   | { kind: 'person'; id: string };
 
-/** The default, and what an unreadable `?who=` falls back to. */
+/**
+ * What the list opens on, and what an unreadable `?who=` falls back to: the
+ * reader's own tasks, a handful among everything the sessions hold.
+ */
+export const MINE: Who = { kind: 'bucket', bucket: 'mine' };
+
 export const EVERYTHING: Who = { kind: 'bucket', bucket: 'all' };
 
 /** `raw` as a bucket, or nothing. A `find` rather than an `includes` + cast. */
@@ -84,9 +84,9 @@ function asBucket(raw: string): Bucket | undefined {
   return BUCKETS.find((bucket) => bucket === raw);
 }
 
-/** Read `?who=`: every string is a selection, and an unknown one is everything. */
+/** Read `?who=`: every string is a selection, and an unknown one is the default. */
 export function parseWho(raw: string | null | undefined): Who {
-  if (!raw) return EVERYTHING;
+  if (!raw) return MINE;
   const bucket = asBucket(raw);
   if (bucket) return { kind: 'bucket', bucket };
   for (const kind of ['session', 'person'] as const) {
@@ -94,14 +94,14 @@ export function parseWho(raw: string | null | undefined): Who {
     // An empty id would show an empty list under a nameless chip: ignore it instead.
     if (id) return { kind, id };
   }
-  return EVERYTHING;
+  return MINE;
 }
 
 /** The `?who=` value; `null` for the default, keeping it out of the URL. */
 export function whoParam(who: Who): string | null {
   switch (who.kind) {
     case 'bucket':
-      return who.bucket === 'all' ? null : who.bucket;
+      return who.bucket === 'mine' ? null : who.bucket;
     case 'session':
       return `session:${who.id}`;
     case 'person':

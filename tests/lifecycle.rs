@@ -74,6 +74,19 @@ fn only_the_hashed_spelling_is_a_reference() {
     assert_eq!(mentioned(text), vec![TaskId(89), TaskId(1635)]);
 }
 
+/// `recall#79` named a task in another numbering, and a hex colour is no task.
+#[test]
+fn a_number_from_another_numbering_is_not_a_reference() {
+    assert_eq!(
+        mentioned("was recall#79, drawn in #000 and #12ab, ticket #007"),
+        Vec::new()
+    );
+    assert_eq!(
+        mentioned("(#12), #34. #56"),
+        vec![TaskId(12), TaskId(34), TaskId(56)]
+    );
+}
+
 #[tokio::test]
 async fn a_task_the_filer_just_closed_is_named() {
     let pool = common::fresh_db().await;

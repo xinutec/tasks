@@ -1,0 +1,39 @@
+// No box of its own, or an unranked task leaves a gap in the row.
+:host {
+  display: contents;
+}
+
+// Weight, not hue alone: the letter is always there and the colour only
+// reinforces it. P0 has the theme's error colour and P1 its container's, so the
+// two are told apart while scrolling; P3 and P4 are marked so they can be passed over.
+.rank {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--mat-sys-surface-container-high);
+
+  &.P0 {
+    background: var(--mat-sys-error);
+    color: var(--mat-sys-on-error);
+  }
+
+  &.P1 {
+    background: var(--mat-sys-error-container);
+    color: var(--mat-sys-on-error-container);
+  }
+
+  &.P3,
+  &.P4 {
+    opacity: 0.6;
+  }
+
+  // A level a deadline raised must not look chosen: the `!` says it in text, the
+  // outline at a glance.
+  &.raised {
+    background: transparent;
+    color: var(--mat-sys-error);
+    outline: 1px dashed currentColor;
+    outline-offset: -1px;
+  }
+}

@@ -8,7 +8,8 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use sqlx::MySqlPool;
+use sqlx::mysql::MySqlPoolOptions;
+use std::time::Duration;
 use tasks::config::{AuthConfig, Config};
 use tasks::routes;
 use tasks::state::AppState;
@@ -36,10 +37,14 @@ fn config(database_url: &str) -> Config {
     }
 }
 
-/// An app whose pool is never dialled — every request below is refused first.
+/// An app with no database behind it. All but one request below is refused before
+/// anything wants one; that one shouldn't wait out the default thirty seconds.
 fn app() -> axum::Router {
     let cfg = config("mysql://unused:unused@127.0.0.1:1/unused");
-    let pool = MySqlPool::connect_lazy(&cfg.database_url).expect("a lazy pool");
+    let pool = MySqlPoolOptions::new()
+        .acquire_timeout(Duration::from_millis(200))
+        .connect_lazy(&cfg.database_url)
+        .expect("a lazy pool");
     routes::router(AppState::new(cfg, pool, reqwest::Client::new()))
 }
 

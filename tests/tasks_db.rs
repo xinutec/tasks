@@ -680,8 +680,7 @@ async fn who_holds_what_counts_the_finished_work_too() {
     sessions::touch(&pool, "sess-2", Some("cleared"))
         .await
         .expect("recording a session");
-    // Touched and nothing more, which is what a row is created by: asking for a
-    // digest. Every conversation ever started has one.
+    // On record and nothing more: a conversation with a name, never given a task.
     sessions::touch(&pool, "sess-3", Some("never held anything"))
         .await
         .expect("recording a session");
@@ -1697,9 +1696,10 @@ mod unknown_holder {
 
 /// How many lines a body has. The oracle is the stored body, counted with
 /// Rust's `trim().lines()` as `task show` prints it; a hand-written number would
-/// encode my reading of the projection under test.
+/// encode my reading of the expression under test.
 mod how_much_prose {
     use super::*;
+    use std::time::{Duration, Instant};
 
     /// What `task show` does to a body before printing it.
     fn as_printed(body: &str) -> usize {
@@ -1752,9 +1752,42 @@ mod how_much_prose {
         }
     }
 
-    /// `detailed` and the count are two expressions over one column, so they must agree.
+    /// The database counts when a body is written, so every way of writing one has to count.
     #[tokio::test]
-    async fn nothing_to_read_is_zero_and_detailed_agrees() {
+    async fn the_count_follows_an_edit() {
+        let pool = common::fresh_db().await;
+        let id = repo::create(&pool, filed("Prose that comes later"), &human())
+            .await
+            .expect("filing")
+            .id;
+        for change in [
+            Change {
+                body: Some("one\ntwo\nthree\n".into()),
+                ..Change::default()
+            },
+            Change {
+                append: Some("four".into()),
+                ..Change::default()
+            },
+        ] {
+            let after = repo::update(&pool, id, change, &human())
+                .await
+                .expect("writing");
+            let body = repo::get(&pool, id)
+                .await
+                .expect("reading it back")
+                .expect("it was just filed")
+                .body;
+            assert_eq!(
+                after.task.body_lines as usize,
+                as_printed(&body),
+                "{body:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn nothing_to_read_is_zero_and_not_detailed() {
         let pool = common::fresh_db().await;
 
         for empty in ["", "   ", "\n\n\n", " \n\t\n "] {
@@ -1794,6 +1827,47 @@ mod how_much_prose {
             row.body_lines, 3,
             "three lines counted as {}",
             row.body_lines
+        );
+    }
+
+    /// The quickest of three: a stall on a busy machine is not the cost.
+    async fn quickest(work: impl AsyncFn()) -> Duration {
+        let mut best = Duration::MAX;
+        for _ in 0..3 {
+            let from = Instant::now();
+            work().await;
+            best = best.min(from.elapsed());
+        }
+        best
+    }
+
+    /// Against a pass over the same bodies, so the machine's speed cancels out.
+    #[tokio::test]
+    async fn a_list_costs_less_than_one_pass_over_the_bodies() {
+        let pool = common::fresh_db().await;
+        let long = "a line of prose\n".repeat(20_000);
+        for _ in 0..4 {
+            stored(&pool, &long).await;
+        }
+
+        let pass = quickest(async || {
+            let _: (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM tasks WHERE REGEXP_REPLACE(body, '[[:space:]]+$', '') <> ''",
+            )
+            .fetch_one(&pool)
+            .await
+            .expect("a pass over the bodies");
+        })
+        .await;
+        let listing = quickest(async || {
+            repo::list(&pool, &Filter::default())
+                .await
+                .expect("listing");
+        })
+        .await;
+        assert!(
+            listing < pass,
+            "the list took {listing:?}, one pass over its bodies {pass:?}"
         );
     }
 }

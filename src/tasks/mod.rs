@@ -9,6 +9,7 @@ pub mod fleetwatch;
 pub mod focus;
 pub mod holder;
 pub mod lifecycle;
+pub mod markdown;
 pub mod reference;
 pub mod repo;
 pub mod selection;

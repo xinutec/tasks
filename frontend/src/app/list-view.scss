@@ -111,34 +111,6 @@
     color: var(--mat-sys-error);
   }
 
-  // Weight, not hue alone: the letter is always there and the colour only
-  // reinforces it. P0 and P1 must be spotted while scrolling; P3 and P4 are
-  // marked so they can be passed over.
-  .priority {
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    background: var(--mat-sys-surface-container-high);
-
-    &.P0,
-    &.P1 {
-      background: var(--mat-sys-error-container);
-      color: var(--mat-sys-on-error-container);
-    }
-
-    &.P3,
-    &.P4 {
-      opacity: 0.6;
-    }
-    // A raised level must not look like a chosen one; same in both views.
-    &.raised {
-      background: transparent;
-      outline: 1px dashed currentColor;
-      outline-offset: -1px;
-    }
-  }
-
   // A raw session id is 36 characters, so the chip is capped and ellipsised.
   .holder {
     padding: 2px 8px;
@@ -160,14 +132,20 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  .has-body {
-    opacity: 0.6;
-  }
 }
 
-.empty,
-.failed {
+.end {
+  text-align: center;
+  font: var(--mat-sys-label-medium);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.empty {
   color: var(--mat-sys-on-surface-variant);
   padding: 24px 0;
+}
+
+.failed {
+  color: var(--mat-sys-error);
+  margin: 8px 0;
 }

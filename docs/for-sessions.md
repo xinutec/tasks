@@ -576,13 +576,12 @@ something and it is missing from your next digest, that is a real absence and
 worth looking at.
 
 `task sessions` shows who holds what — every session that has ever held
-anything, the user and the pile, as `open/total`. It is **not** every conversation
-there is: a row exists for each one that ever asked for a digest, and most never
-held a task. `task sessions --all` is the whole table, and the reason to want it
-is to find the id of a conversation that has never been given anything, so you
-can hand it something. The same list is at <https://tasks.xinutec.org> for
-the user, which is why a task's subject is written to be read by somebody who is
-not you.
+anything, the user and the pile, as `open/total`. `task sessions --all` adds the
+conversations that were never given a task: one is on record once it has a name
+or has changed something, and this is where to find its id, so you can hand it
+something. The same list is at <https://tasks.xinutec.org> for the user, which is
+why a task's subject is written to be read by somebody who is not you. There,
+`#123` in a body is a link to that task, so name related tasks that way.
 
 `task --help` is the authority on the commands. `README.md` beside this file is
 the authority on why any of it is shaped this way.

@@ -12,7 +12,7 @@ import type { Holder, Me, Revision, Session, Task, TaskDetail } from '../src/app
  */
 export const ME = { kind: 'person', id: 'user', name: 'User' } satisfies Me;
 
-/** A named and an unnamed session; the second is drawn as its raw id. */
+/** Two named sessions and an unnamed one, whose only label is its raw id. */
 export const SESSIONS = [
   {
     id: '7c0202eb-080b-40a5-a654-8758b4ca723e',
@@ -27,9 +27,16 @@ export const SESSIONS = [
     last_seen: '2026-08-08T12:00:00Z',
     open: 3,
   },
+  {
+    id: '296dae53-3f84-4bd1-afbb-9ddcddedbdbb',
+    name: 'health',
+    first_seen: '2026-08-02T09:00:00Z',
+    last_seen: '2026-08-07T09:00:00Z',
+    open: 0,
+  },
 ] satisfies Session[];
 
-/** An unnamed session (36 characters beside a count) and a cleared plate (`0/56`). */
+/** An unnamed session (36 characters beside a count) and a cleared plate (`0 / 56`). */
 export const HOLDERS = [
   { kind: 'session', id: SESSIONS[0].id, name: 'memview', open: 12, total: 34 },
   { kind: 'session', id: SESSIONS[1].id, open: 3, total: 3 },
@@ -99,6 +106,8 @@ export const TASKS = [
     id: 110,
     subject: 'Nothing watches the boot disk, and nix deletes store paths mid-build before it fills',
     status: 'open',
+    // Set, not raised, with a P1 below it: the two have to be told apart.
+    priority: 'P0',
     assignee: { kind: 'person', id: 'user', name: 'user' },
     detailed: true,
     body_lines: 182,
@@ -120,6 +129,7 @@ export const TASKS = [
     id: 131,
     subject: 'Something of mine that belongs to no checkout',
     status: 'open',
+    priority: 'P1',
     assignee: { kind: 'person', id: 'user', name: 'user' },
     detailed: false,
     body_lines: 0,
@@ -155,6 +165,16 @@ export const CLOSED = [
     closed_at: '2026-08-02T09:00:00Z',
   },
 ] satisfies Task[];
+
+/** More rows than a list draws at once, the last of them the newest. */
+export function many(like: Task, name: string): Task[] {
+  return Array.from({ length: 120 }, (_, n) => ({
+    ...like,
+    id: 1000 + n,
+    subject: `${name} ${n}`,
+    ...(like.closed_at && { closed_at: new Date(Date.UTC(2026, 6, 1, 0, n)).toISOString() }),
+  }));
+}
 
 /** Long, like real bodies: are the panel's two buttons still reachable at phone height? */
 export const PREVIOUS = {
@@ -192,6 +212,7 @@ export const DETAIL = {
   ...TASKS[1],
   // Overwritten, so the undo control is in the shot.
   restorable: true,
+  text_version: 7,
   // Blocked, so the task screen's chip (different markup from the list icon) is drawn.
   blocked_on: [80, 106],
   blocked: true,
@@ -201,9 +222,10 @@ export const DETAIL = {
     "Move 'Method note' bullets to a single checklist AFTER 'What to do next', not scattered through dated entries.\n'Still unmapped' is loose inventory not tied to the three actionable items; delete unless it earns its place.",
   // Raised by its deadline, so both ranks are drawn.
   escalated_to: 'P0',
-  body: '…',
+  body: 'Read as a language problem, the reader is an **abstract\ninterpreter**. Follows #80.',
   body_html: `<p>Read as a language problem, the reader is an <strong>abstract
-interpreter</strong>: it evaluates as far as the text determines and stops.</p>
+interpreter</strong>: it evaluates as far as the text determines and stops.
+Follows <a href="/t/80">#80</a>.</p>
 <pre><code>cd health &amp;&amp; nix develop -c bash -c "sed -i 's/a/b/' src/geo/velocity.ts"</code></pre>
 <table><thead><tr><th>module</th><th>question it answers</th></tr></thead>
 <tbody><tr><td>reader/src/shell_ops.rs</td><td>what does one command do — to which paths?</td></tr></tbody></table>`,
@@ -212,6 +234,12 @@ interpreter</strong>: it evaluates as far as the text determines and stops.</p>
       at: '2026-08-05T09:00:00Z',
       kind: 'created',
       detail: 'Abstractly evaluate',
+      actor: 'user',
+    },
+    {
+      at: '2026-08-06T09:00:00Z',
+      kind: 'ranked',
+      detail: 'unranked → P4',
       actor: 'user',
     },
     {
@@ -226,6 +254,9 @@ interpreter</strong>: it evaluates as far as the text determines and stops.</p>
       detail: 'open → doing',
       actor: SESSIONS[1].id,
     },
+    { at: '2026-08-09T09:00:00Z', kind: 'edited', actor: 'memview' },
+    { at: '2026-08-10T09:00:00Z', kind: 'blocked', detail: '#80, #106', actor: 'memview' },
+    { at: '2026-08-13T09:06:12Z', kind: 'edited', actor: 'dev-lint' },
   ],
 } satisfies TaskDetail;
 

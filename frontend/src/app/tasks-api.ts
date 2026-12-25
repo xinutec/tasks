@@ -62,9 +62,4 @@ export class TasksApi {
   holders(): Observable<Holder[]> {
     return this.http.get<Holder[]>('/api/holders');
   }
-
-  /** Name a conversation. The id is the identity, so nothing moves. */
-  rename(id: string, name: string): Observable<void> {
-    return this.http.patch<void>(`/api/sessions/${id}`, { name });
-  }
 }

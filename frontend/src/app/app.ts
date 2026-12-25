@@ -43,11 +43,14 @@ export class App {
   private readonly swUpdates = inject(SwUpdates);
 
   readonly me = signal<Me | null>(null);
-  /** Whether this is the filing screen, where `+` is hidden: it would only reopen itself. */
-  readonly filing = toSignal(
+  /** Whether a form is on view, where `+` is hidden: a stray tap would leave it, and what was typed. */
+  readonly inForm = toSignal(
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
-      map((event) => event.urlAfterRedirects.startsWith('/new')),
+      map((event) => {
+        const path = event.urlAfterRedirects.split('?')[0];
+        return path === '/new' || path.endsWith('/edit');
+      }),
     ),
     { initialValue: false },
   );

@@ -195,6 +195,10 @@ async fn fetch_digest(base: &str, session: &str) -> Option<String> {
     if let Some(token) = token() {
         req = req.bearer_auth(token);
     }
+    // Its name is what gets a new conversation recorded: a nameless reader is not.
+    if let Some(called) = called_now(session) {
+        req = req.header(tasks::access::SESSION_NAME_HEADER, called);
+    }
     let answer = req.send().await.ok()?.error_for_status().ok()?;
     Some(answer.text().await.ok()?.trim().to_string())
 }

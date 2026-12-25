@@ -509,6 +509,90 @@ mod naming {
         );
     }
 
+    /// A one-shot `claude -p` reads one digest and never returns. Recorded, they
+    /// were all but a few of the sessions there were.
+    #[tokio::test]
+    async fn a_reader_with_no_name_and_no_row_is_not_recorded() {
+        let pool = common::fresh_db().await;
+        let app = app(pool.clone());
+
+        digest_called(&app, "11111111-2222-3333-4444-555555555555", None).await;
+        let known = sessions::list(&pool).await.expect("listing");
+        assert!(known.is_empty(), "{known:?}");
+    }
+
+    #[tokio::test]
+    async fn a_recorded_session_reading_without_a_name_is_still_seen() {
+        let pool = common::fresh_db().await;
+        let app = app(pool.clone());
+        sessions::touch(&pool, "sess-quiet", Some("recall"))
+            .await
+            .expect("a session");
+        sqlx::query("UPDATE sessions SET last_seen = NOW() - INTERVAL 1 DAY")
+            .execute(&pool)
+            .await
+            .expect("ageing it");
+
+        digest_called(&app, "sess-quiet", None).await;
+        let seen = sessions::list(&pool).await.expect("listing")[0].last_seen;
+        assert!(
+            chrono::Utc::now() - seen < chrono::Duration::minutes(5),
+            "last seen {seen}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_name_beyond_ascii_is_recorded_as_written() {
+        let pool = common::fresh_db().await;
+        let app = app(pool.clone());
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/digest")
+                    .header("Authorization", format!("Bearer {TOKEN}"))
+                    .header("X-Session-Id", "sess-accent")
+                    .header(
+                        "X-Session-Name",
+                        axum::http::HeaderValue::from_bytes("café".as_bytes()).unwrap(),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("the router answered");
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            stored_name(&pool, "sess-accent").await.as_deref(),
+            Some("café")
+        );
+    }
+
+    /// The refusal `sessions::touch` gives a wrong id is not lost by reading first.
+    #[tokio::test]
+    async fn an_id_that_is_a_conversations_name_is_refused_at_the_digest() {
+        let pool = common::fresh_db().await;
+        let app = app(pool.clone());
+        sessions::touch(
+            &pool,
+            "d5c6955f-a76d-45af-b48e-f9ecc92225a0",
+            Some("recall"),
+        )
+        .await
+        .expect("the real one");
+        let res = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/digest")
+                    .header("Authorization", format!("Bearer {TOKEN}"))
+                    .header("X-Session-Id", "recall")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("the router answered");
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    }
+
     #[tokio::test]
     async fn a_person_reading_a_digest_cannot_name_the_session() {
         // The user's browser can pass `?session=`, and it is not that
@@ -807,7 +891,7 @@ mod strangers {
         let named = as_owner("PATCH", "/api/sessions/no-such-one")
             .body(Body::from(r#"{"name":"ghost"}"#))
             .unwrap();
-        assert_eq!(answer(&app, named).await, StatusCode::NOT_FOUND);
+        assert_eq!(answer(&app, named).await, StatusCode::FORBIDDEN);
 
         let known = sessions::list(&pool).await.expect("listing");
         assert!(known.is_empty(), "{known:?}");

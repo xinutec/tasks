@@ -101,6 +101,40 @@ impl Machine {
         }
     }
 
+    /// The prompt hook, as Claude Code runs it for `session`.
+    async fn hook(&self, session: &str) {
+        use tokio::io::AsyncWriteExt;
+        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_task"))
+            .arg("hook")
+            .env_clear()
+            .env("HOME", &self.home)
+            .env("PATH", self.home.join("bin"))
+            .env("TASKS_URL", &self.url)
+            .env("TASKS_TOKEN", TOKEN)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("running the hook");
+        let payload = serde_json::json!({ "session_id": session }).to_string();
+        let mut stdin = child.stdin.take().expect("a stdin");
+        stdin
+            .write_all(payload.as_bytes())
+            .await
+            .expect("a payload");
+        drop(stdin);
+        assert!(child.wait().await.expect("the hook ended").success());
+    }
+
+    /// A transcript in which Claude Code has named `session`.
+    fn named(&self, session: &str, name: &str) {
+        let dir = self.home.join(".claude").join("projects").join("-work");
+        std::fs::create_dir_all(&dir).expect("a projects directory");
+        // Byte for byte as Claude Code writes it: the reader matches the line's opening.
+        let line =
+            format!(r#"{{"type":"agent-name","agentName":"{name}","sessionId":"{session}"}}"#);
+        std::fs::write(dir.join(format!("{session}.jsonl")), line).expect("a transcript");
+    }
+
     fn asked_a_model(&self) -> bool {
         self.home.join("asked").exists()
     }
@@ -218,4 +252,30 @@ async fn reading_keeps_the_cached_digest_and_a_write_drops_it() {
     assert!(cached.exists(), "a read dropped the cache");
     assert!(mac.task(&["start", &id.to_string()]).await.ok);
     assert!(!cached.exists(), "a write left a stale digest");
+}
+
+/// Its name is all that tells a conversation from a one-shot run, so the hook
+/// has to say it: a new conversation is handed work by name before it has
+/// written anything.
+#[tokio::test]
+async fn the_hook_records_a_named_conversation_and_no_one_shot_run() {
+    let pool = common::fresh_db().await;
+    let mac = Machine::with("hook", &pool, "echo NONE").await;
+    let (named, one_shot) = (
+        "22222222-2222-2222-2222-222222222222",
+        "33333333-3333-3333-3333-333333333333",
+    );
+    mac.named(named, "phonos");
+
+    mac.hook(named).await;
+    mac.hook(one_shot).await;
+
+    let known: Vec<(String, Option<String>)> = sessions::list(&pool)
+        .await
+        .expect("listing")
+        .into_iter()
+        .map(|s| (s.id, s.name))
+        .filter(|(id, _)| id != SESSION)
+        .collect();
+    assert_eq!(known, [(named.to_string(), Some("phonos".to_string()))]);
 }

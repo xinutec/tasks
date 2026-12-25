@@ -40,7 +40,8 @@ impl<S: Send + Sync> FromRequestParts<S> for SeenAs {
             parts
                 .headers
                 .get(SESSION_NAME_HEADER)
-                .and_then(|v| v.to_str().ok())
+                // Not `to_str`, which takes ASCII only: a name may be any text.
+                .and_then(|v| std::str::from_utf8(v.as_bytes()).ok())
                 .map(str::trim)
                 .filter(|s| !s.is_empty() && s.chars().count() <= 40)
                 .map(str::to_string),

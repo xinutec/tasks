@@ -1,6 +1,15 @@
 @if (loading()) {
   <mat-progress-bar mode="indeterminate" />
 } @else if (task(); as t) {
+  <ng-template scaffoldActions>
+    <a
+      mat-icon-button
+      [routerLink]="['/t', t.id, 'edit']"
+      aria-label="Edit the title, deadline and notes"
+    >
+      <mat-icon>edit</mat-icon>
+    </a>
+  </ng-template>
   <article>
     <header class="head">
       <h1>{{ t.subject }}</h1>
@@ -12,13 +21,11 @@
             <mat-chip disableRipple class="dropped">{{ statusLabel[t.status] }}</mat-chip>
           </mat-chip-set>
         }
+        <app-rank [task]="t" />
         <!-- Both, here: what it sorts as AND what somebody set, because this is
              the screen where "why is this at the top" gets asked. -->
         @if (t.escalated_to) {
-          <span class="priority raised" [class]="t.escalated_to">{{ t.escalated_to }}!</span>
           <span class="set">set {{ t.priority ?? 'unranked' }}</span>
-        } @else if (t.priority) {
-          <span class="priority" [class]="t.priority">{{ t.priority }}</span>
         }
         @if (t.due) {
           <span class="due" [class.overdue]="t.overdue">
@@ -96,10 +103,10 @@
         @if (extrasFailed(); as why) {
           <button mat-menu-item disabled>Sessions could not be read ({{ why }})</button>
         }
-        @for (session of sessionOptions(); track session.id) {
+        @for (session of handover(); track session.id) {
           <button mat-menu-item (click)="moveTo({ kind: 'session', id: session.id })">
             <mat-icon>smart_toy</mat-icon>
-            <span>{{ session.label }}</span>
+            <span>{{ session.name }}</span>
           </button>
         }
       </mat-menu>
@@ -172,10 +179,29 @@
           </mat-card-header>
           <mat-card-content>
             <p>
-              Nothing was written since {{ u.at | date: 'd MMM HH:mm' }}, so the body still says
-              what it said before it was closed.
+              Nothing was written since {{ u.at | date: 'd MMM HH:mm' }}, so the notes still say
+              what they said before it was closed.
             </p>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>{{ outcomeAsked() }}</mat-label>
+              <textarea
+                matInput
+                name="outcome"
+                [ngModel]="outcome()"
+                (ngModelChange)="outcome.set($event)"
+                rows="2"
+              ></textarea>
+            </mat-form-field>
           </mat-card-content>
+          <mat-card-actions>
+            <button
+              mat-stroked-button
+              [disabled]="saving() || !outcome().trim()"
+              (click)="addOutcome()"
+            >
+              Add it above the notes
+            </button>
+          </mat-card-actions>
         </mat-card>
       }
     }
@@ -234,7 +260,7 @@
       <section class="history">
         <h2>History</h2>
         <ul>
-          @for (event of t.events; track $index) {
+          @for (event of history(); track $index) {
             <li>
               <span class="when">{{ event.at | date: 'd MMM HH:mm' }}</span>
               <span class="actor">{{ event.actor }}</span>
@@ -245,6 +271,11 @@
             </li>
           }
         </ul>
+        @if (history().length < t.events.length) {
+          <button mat-button (click)="wholeHistory.set(true)">
+            Show {{ t.events.length - history().length }} older
+          </button>
+        }
       </section>
     }
   </article>

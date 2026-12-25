@@ -2,6 +2,7 @@
   "routes": [
     "/",
     "/t/:id",
+    "/t/:id/edit",
     "/new",
     "/who"
   ]

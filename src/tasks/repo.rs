@@ -10,7 +10,7 @@ use crate::tasks::types::{
     Actor, Assignee, AssigneeKind, Event, EventId, MAX_SUBJECT, Moved, Priority, Ranking, Replaced,
     Revision, Status, Task, TaskDetail, TaskId, Updated,
 };
-use crate::{body_shown, due_soon, still_open};
+use crate::{due_soon, still_open};
 
 type Result<T> = std::result::Result<T, AppError>;
 
@@ -66,10 +66,8 @@ struct Row {
     assignee_session: Option<String>,
     /// Through the join: no query per row.
     session_name: Option<String>,
-    /// In SQL, so a list doesn't ship every body to answer a boolean.
-    detailed: i8,
-    /// Lines of the trimmed body, in SQL.
-    body_lines: i64,
+    /// Counted by the database when the body is written, so a list reads no body.
+    body_lines: u32,
     /// See [`Task::sprawl_chars`]; the words stay off lists.
     sprawl_chars: Option<u32>,
     /// See [`Task::filed_by`].
@@ -110,8 +108,8 @@ impl Row {
             blocked_on: parse_ids(self.blocked_on.as_deref()),
             blocked: self.open_blockers > 0,
             assignee,
-            detailed: self.detailed != 0,
-            body_lines: self.body_lines.max(0) as u32,
+            detailed: self.body_lines > 0,
+            body_lines: self.body_lines,
             sprawl_chars: self.sprawl_chars,
             filed_by: self.filed_by,
             created_at: utc(self.created_at),
@@ -143,20 +141,7 @@ macro_rules! select {
             still_open!("bt.status"),
             ") AS open_blockers, ",
             "t.assignee_person, t.assignee_session, s.name AS session_name, ",
-            // Both measure the body as shown (`body_shown!`).
-            "(LENGTH(",
-            body_shown!("t.body"),
-            ") > 0) AS detailed, t.sprawl_chars, ",
-            // Counted as `show` prints it: newlines by length difference (exact over a
-            // one-byte needle), `CHAR(10)` for the escaping reason in `body_shown!`, `+ 1`
-            // for the last line. CAST: unsigned arithmetic won't decode as `i64`.
-            "CAST(IF(LENGTH(",
-            body_shown!("t.body"),
-            ") = 0, 0, LENGTH(",
-            body_shown!("t.body"),
-            ") - LENGTH(REPLACE(",
-            body_shown!("t.body"),
-            ", CHAR(10), '')) + 1) AS SIGNED) AS body_lines, ",
+            "t.body_lines, t.sprawl_chars, ",
             // Correlated; `LIMIT 1` can't add rows (`idx_task_events_task`).
             "(SELECT f.name FROM task_events c JOIN sessions f ON f.id = c.actor_id ",
             "WHERE c.task_id = t.id AND c.kind = 'created' AND c.actor_kind = 'session' ",
@@ -227,6 +212,11 @@ pub async fn list(pool: &MySqlPool, filter: &Filter) -> Result<Vec<Task>> {
 
 /// One task with prose and history, or `None`.
 pub async fn get(pool: &MySqlPool, id: TaskId) -> Result<Option<TaskDetail>> {
+    // Read before the text. After it, an edit in between would pass old text off
+    // as the new version, and [`text_unmoved`] would let the edit made from it in.
+    let text_version = last_written(pool, id)
+        .await?
+        .map_or(EventId(0), |written| written.id);
     let row: Option<Row> = sqlx::query_as(select!(" WHERE t.id = ?"))
         .bind(id)
         .fetch_optional(pool)
@@ -255,10 +245,11 @@ pub async fn get(pool: &MySqlPool, id: TaskId) -> Result<Option<TaskDetail>> {
     .context("looking for a previous version")?;
     Ok(Some(TaskDetail {
         task: row.into_task(),
-        body_html: render_markdown(&body),
+        body_html: crate::tasks::markdown::render(&body),
         body,
         events,
         restorable,
+        text_version,
         sprawl_said,
     }))
 }
@@ -340,13 +331,27 @@ pub async fn previous(pool: &MySqlPool, id: TaskId, who: &Actor) -> Result<Optio
     }))
 }
 
-/// When and by whom the text about to be replaced was written; filing counts.
-async fn last_written(
-    tx: &mut Transaction<'_, MySql>,
-    id: TaskId,
-) -> Result<Option<(DateTime<Utc>, String)>> {
-    let row: Option<EventRow> = sqlx::query_as(
-        "SELECT e.at, e.actor_kind, e.actor_id, s.name AS actor_name, e.kind, e.detail \
+/// The last write of a task's subject or body.
+struct Written {
+    /// The history row that made it, which is the text's version.
+    id: EventId,
+    at: DateTime<Utc>,
+    by: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct WrittenRow {
+    id: EventId,
+    at: NaiveDateTime,
+    actor_kind: String,
+    actor_id: Option<String>,
+    actor_name: Option<String>,
+}
+
+/// When and by whom a task's text was last written; filing counts.
+async fn last_written(db: impl MySqlExecutor<'_>, id: TaskId) -> Result<Option<Written>> {
+    let row: Option<WrittenRow> = sqlx::query_as(
+        "SELECT e.id, e.at, e.actor_kind, e.actor_id, s.name AS actor_name \
          FROM task_events e LEFT JOIN sessions s ON s.id = e.actor_id \
          WHERE e.task_id = ? AND e.kind IN (?, ?) \
          ORDER BY e.id DESC LIMIT 1",
@@ -355,15 +360,28 @@ async fn last_written(
     // From [`Moved`]: a spelled copy silently stops matching after a rename.
     .bind(Moved::Created.as_str())
     .bind(Moved::Edited.as_str())
-    .fetch_optional(&mut **tx)
+    .fetch_optional(db)
     .await
     .context("reading who last wrote a task")?;
-    Ok(row.map(|row| {
-        (
-            utc(row.at),
-            actor_label(row.actor_name, row.actor_id, row.actor_kind),
-        )
+    Ok(row.map(|row| Written {
+        id: row.id,
+        at: utc(row.at),
+        by: actor_label(row.actor_name, row.actor_id, row.actor_kind),
     }))
+}
+
+/// Refuse an edit made from text that has been written since
+/// ([`Change::text_version`]).
+fn text_unmoved(from: EventId, now: Option<&Written>, id: TaskId) -> Result<()> {
+    match now {
+        Some(now) if now.id != from => Err(AppError::BadRequest(format!(
+            "#{id}'s text was written by {} at {} after the version this edit was made \
+             from, so nothing was saved. Read it again, and make the edit on what it says now.",
+            now.by,
+            now.at.format("%Y-%m-%d %H:%M UTC")
+        ))),
+        _ => Ok(()),
+    }
 }
 
 /// The default for [`NewTask::checked`].
@@ -455,6 +473,11 @@ pub struct Change {
     /// the shape the guard refuses.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replace_body: bool,
+    /// The [`TaskDetail::text_version`] this edit was made from: refused if the
+    /// text has been written since. For a client that shows the text for minutes
+    /// before its edit arrives; absent, nothing is checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_version: Option<EventId>,
 }
 
 /// Nothing is required of a change: do not copy `NewTask`'s list, or every
@@ -997,7 +1020,10 @@ pub async fn update(
     let before = list_one(&mut *tx, id).await?;
     not_closed_into_the_pile(&before, &change)?;
     // Before this update's own events.
-    let wrote_it = last_written(&mut tx, id).await?;
+    let wrote_it = last_written(&mut *tx, id).await?;
+    if let Some(from) = change.text_version {
+        text_unmoved(from, wrote_it.as_ref(), id)?;
+    }
 
     let mut writing = Writing {
         tx,
@@ -1039,7 +1065,7 @@ pub async fn update(
 
     // Only where text moved and there is history.
     let replaced = match wrote_it.filter(|_| edited) {
-        Some((at, by)) => {
+        Some(Written { at, by, .. }) => {
             // The resolved body: `change.body` is None for additions.
             let now = body.as_deref().unwrap_or(&was.body).chars().count();
             Some(Replaced {
@@ -1355,16 +1381,4 @@ async fn list_one(db: impl MySqlExecutor<'_>, id: TaskId) -> Result<Task> {
         .await
         .context("reading a task")?;
     row.map(Row::into_task).ok_or(AppError::NotFound)
-}
-
-/// Render a body's markdown (tables, strikethrough and task lists are in use).
-/// Raw HTML is escaped, not dropped, so it stays visible.
-pub fn render_markdown(md: &str) -> String {
-    let mut options = comrak::Options::default();
-    options.extension.table = true;
-    options.extension.strikethrough = true;
-    options.extension.tasklist = true;
-    options.extension.autolink = true;
-    options.render.escape = true;
-    comrak::markdown_to_html(md, &options)
 }

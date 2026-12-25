@@ -1,8 +1,17 @@
 @if (loading()) {
   <mat-progress-bar mode="indeterminate" />
-} @else if (failed(); as why) {
-  <p class="failed">{{ why }}</p>
-} @else {
+}
+@if (failed(); as why) {
+  <!-- Above the list, never in its place: what was read last is still worth reading. -->
+  <p class="failed" role="alert">
+    @if (arrived()) {
+      Not refreshed, so this may be out of date:
+    }
+    {{ why }}
+    <button mat-button (click)="retry()">Try again</button>
+  </p>
+}
+@if (arrived()) {
   <header class="lede">
     <h1>{{ shown().length }} {{ shown().length === 1 ? 'task' : 'tasks' }}</h1>
     @if (!closedView() && doing() > 0) {
@@ -82,16 +91,7 @@
               row.task.subject
             }}</span>
             <span class="meta">
-              <!-- Only when somebody ranked it: absence is not a level. The raised
-                   rank when a deadline is near, else the set one; `!` and the dashed
-                   outline mark a level nobody chose. The rule lives in SQL. -->
-              @if (row.task.escalated_to) {
-                <span class="priority raised" [class]="row.task.escalated_to"
-                  >{{ row.task.escalated_to }}!</span
-                >
-              } @else if (row.task.priority) {
-                <span class="priority" [class]="row.task.priority">{{ row.task.priority }}</span>
-              }
+              <app-rank [task]="row.task" />
               <span class="id">#{{ row.task.id }}</span>
               @if (row.task.assignee.kind !== 'nobody') {
                 <span class="holder">{{ row.holder }}</span>
@@ -117,13 +117,13 @@
                   <span><mat-icon aria-hidden="true">compress</mat-icon>long body</span>
                 }
               }
-              @if (row.task.detailed) {
-                <mat-icon class="has-body" aria-label="has notes">notes</mat-icon>
-              }
             </span>
           </a>
         </li>
       }
     </ul>
+    @if (rows().length < shown().length) {
+      <p #end class="end">{{ rows().length }} of {{ shown().length }}</p>
+    }
   }
 }

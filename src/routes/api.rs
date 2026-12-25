@@ -62,7 +62,7 @@ pub async fn digest(
 ) -> Result<impl IntoResponse, AppError> {
     let session = match viewer {
         Viewer::Session(id) => {
-            sessions::touch(&app.db, &id, called.as_deref()).await?;
+            sessions::seen(&app.db, &id, called.as_deref()).await?;
             Some(id)
         }
         // Not recorded as seen, or named: reading a session's digest is not being it.
@@ -330,22 +330,15 @@ pub struct Rename {
 /// No required keys listed: the type refuses a rename without a name anyway.
 impl RequiredKeys for Rename {}
 
-/// Rename a session: a session only itself, the person any that exists. The id is
-/// the identity, so nothing moves.
+/// Rename a session, which only it may do. The id is the identity, so nothing moves.
 pub async fn rename(
     Access(viewer): Access,
     State(app): State<AppState>,
     Path(id): Path<String>,
     Wire(body): Wire<Rename>,
 ) -> Result<impl IntoResponse, AppError> {
-    match &viewer {
-        Viewer::Session(own) if own != &id => return Err(AppError::Forbidden),
-        Viewer::Session(_) => {}
-        // `touch` below would create the row.
-        Viewer::Owner(_) if !sessions::exists(&app.db, &id).await? => {
-            return Err(AppError::NotFound);
-        }
-        Viewer::Owner(_) => {}
+    if !matches!(&viewer, Viewer::Session(own) if own == &id) {
+        return Err(AppError::Forbidden);
     }
     // Blank is refused: `touch` would keep the old name and answer 204 for nothing.
     let name = body.name.trim();

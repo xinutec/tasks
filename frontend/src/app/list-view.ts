@@ -1,4 +1,12 @@
-import { Component, computed, effect, inject } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  linkedSignal,
+  viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
@@ -14,6 +22,7 @@ import {
   BUCKETS,
   Bucket,
   EVERYTHING,
+  MINE,
   STATUS_ICON,
   STATUS_LABEL,
   WHO_LABEL,
@@ -23,8 +32,12 @@ import {
   parseWho,
   whoParam,
 } from './holder';
+import { Rank } from './rank';
 import { matches } from './search';
 import { TaskStore } from './task-store';
+
+/** Rows drawn at a time: thousands at once would hold up every keystroke of a search. */
+const PAGE = 50;
 
 const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 const DAY_UTC = new Intl.DateTimeFormat('en-GB', {
@@ -52,6 +65,7 @@ const DAY_UTC = new Intl.DateTimeFormat('en-GB', {
     MatIconModule,
     MatInputModule,
     MatProgressBarModule,
+    Rank,
   ],
 })
 export class ListView {
@@ -77,10 +91,15 @@ export class ListView {
     this.closedView() ? this.store.closedFailed() : this.store.failed(),
   );
 
-  /** What the URL says to show. Anything unrecognised is `all`. */
+  /** Whether there is a list to draw: once one has arrived, a failed reload leaves it. */
+  readonly arrived = computed(() =>
+    this.closedView() ? this.store.closed() !== null : this.store.arrived(),
+  );
+
+  /** What the URL says to show. Anything unrecognised is the default. */
   readonly who = toSignal(
     this.route.queryParamMap.pipe(map((params) => parseWho(params.get('who')))),
-    { initialValue: EVERYTHING },
+    { initialValue: MINE },
   );
 
   /** The bucket the toggle row shows as selected, or none while one holder is in focus. */
@@ -109,19 +128,29 @@ export class ListView {
     );
   });
 
+  /** How many of them are drawn: a page, and another each time its end comes near. */
+  private readonly drawn = linkedSignal({
+    source: () => [this.closedView(), this.who(), this.query()],
+    computation: () => PAGE,
+  });
+  /** The line under the last row drawn, while there are more. */
+  private readonly end = viewChild<ElementRef<HTMLElement>>('end');
+
   /**
    * A row draws a holder or a filer, never both: the filer fills the space a pile
    * task leaves, exactly where a person scanning the pile has to decide.
    */
   readonly rows = computed(() =>
-    this.shown().map((task) => ({
-      task,
-      holder: holderLabel(task.assignee),
-      filer: task.assignee.kind === 'nobody' ? (task.filed_by ?? null) : null,
-      // A deadline is a day, so it is read in UTC or it shifts by one west of it.
-      due: task.due ? DAY_UTC.format(new Date(task.due)) : null,
-      closed: task.closed_at ? DAY.format(new Date(task.closed_at)) : null,
-    })),
+    this.shown()
+      .slice(0, this.drawn())
+      .map((task) => ({
+        task,
+        holder: holderLabel(task.assignee),
+        filer: task.assignee.kind === 'nobody' ? (task.filed_by ?? null) : null,
+        // A deadline is a day, so it is read in UTC or it shifts by one west of it.
+        due: task.due ? DAY_UTC.format(new Date(task.due)) : null,
+        closed: task.closed_at ? DAY.format(new Date(task.closed_at)) : null,
+      })),
   );
 
   readonly doing = computed(() => this.shown().filter((t) => t.status === 'doing').length);
@@ -131,6 +160,31 @@ export class ListView {
     effect(() => {
       if (this.closedView()) this.store.ensureClosed();
     });
+    // Back from a task further down, the rows as far as it are drawn at once, or
+    // the router has nothing to scroll back to.
+    const left = this.router.currentNavigation()?.previousNavigation?.finalUrl?.toString() ?? '';
+    const id = Number(/^\/t\/(\d+)$/.exec(left)?.[1]);
+    const row = this.shown().findIndex((task) => task.id === id);
+    if (row >= PAGE) this.drawn.set(row + PAGE);
+    effect((onCleanup) => {
+      // Watched afresh for each page, so an end still in reach is seen again.
+      this.drawn();
+      const end = this.end()?.nativeElement;
+      if (!end) return;
+      const watch = new IntersectionObserver(
+        (seen) => {
+          if (seen.some((one) => one.isIntersecting)) this.drawn.update((count) => count + PAGE);
+        },
+        // The next page is drawn before the end of this one is on screen.
+        { rootMargin: '0px 0px 800px' },
+      );
+      watch.observe(end);
+      onCleanup(() => watch.disconnect());
+    });
+  }
+
+  retry(): void {
+    this.store.refresh();
   }
 
   pickClosed(closed: boolean): void {
@@ -159,7 +213,7 @@ export class ListView {
     this.setParams({ who: whoParam(who) });
   }
 
-  /** The chips set a bucket; the focused chip clears back to everything. */
+  /** The toggles set a bucket; the focused chip clears to everything. */
   pickBucket(bucket: Bucket): void {
     this.pickWho({ kind: 'bucket', bucket });
   }

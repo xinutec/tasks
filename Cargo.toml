@@ -51,7 +51,9 @@ serde_json = "1"
 # reqwest; naming it here buys `memmem::rfind`, which keeps a miss — the
 # ordinary case for one of the two needles — cheap on a mebibyte.
 memchr = "2"
-comrak = "0"
+# The parser and the HTML writer. Its default features add a highlighter this app
+# doesn't use, and with it a regular-expression library in C.
+comrak = { version = "0", default-features = false }
 chrono = { version = "0.4", default-features = false, features = [
     "clock",
     "serde",

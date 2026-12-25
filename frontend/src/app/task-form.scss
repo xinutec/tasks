@@ -1,0 +1,39 @@
+// The two forms: filing a task, and editing one.
+form {
+  display: flex;
+  flex-direction: column;
+  // A `subscriptSizing="dynamic"` hint is laid out under its field but not
+  // fully inside its box, so a smaller gap lets one field's hint clip the next
+  // label — visible only at phone width.
+  gap: 12px;
+}
+
+mat-form-field {
+  width: 100%;
+}
+
+// One line of text, on as many rows as it takes to show all of it.
+.title {
+  field-sizing: content;
+  resize: none;
+}
+
+// Grows with what is typed, and stops while the buttons below are still in reach.
+.notes {
+  field-sizing: content;
+  min-height: 8lh;
+  max-height: 60vh;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+
+  button {
+    min-height: 48px;
+  }
+}
+
+.failed {
+  color: var(--mat-sys-error);
+}

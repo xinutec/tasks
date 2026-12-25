@@ -118,22 +118,6 @@ macro_rules! due_soon {
     };
 }
 
-/// SQL for the body as a reader sees it, trimmed at both ends.
-///
-/// SQL `TRIM()` removes only spaces, so a body of newlines would count as
-/// prose. `[[:space:]]`, not `\s`, which `NO_BACKSLASH_ESCAPES` would break
-/// silently.
-#[macro_export]
-macro_rules! body_shown {
-    ($column:literal) => {
-        concat!(
-            "REGEXP_REPLACE(",
-            $column,
-            ", '^[[:space:]]+|[[:space:]]+$', '')"
-        )
-    };
-}
-
 /// SQL for "this task is still work", in one place.
 ///
 /// The obvious `status <> 'done'` counts dropped tasks as open. A macro so it
@@ -171,7 +155,9 @@ impl FromStr for TaskId {
 }
 
 /// A `task_events` row's id, ordering a task's history.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, sqlx::Type)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, sqlx::Type, Serialize, Deserialize,
+)]
 #[sqlx(transparent)]
 pub struct EventId(pub u64);
 
@@ -540,6 +526,10 @@ pub struct TaskDetail {
     pub events: Vec<Event>,
     /// Whether there is a previous version to restore.
     pub restorable: bool,
+    /// Which write of the subject or body this is: sent back as
+    /// [`Change::text_version`](crate::tasks::repo::Change::text_version), it has an
+    /// edit refused if the text was written in between.
+    pub text_version: EventId,
     /// What a model last said about this body, kept for whoever opens it next.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sprawl_said: Option<String>,

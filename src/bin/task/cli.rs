@@ -107,8 +107,8 @@ pub(crate) struct Cli {
     /// `priority` are absent, not null. `--pile`, `--mine` and `--to` answer the
     /// usual questions without filtering JSON.
     ///
-    /// `show --json` is bigger: it adds `body`, `body_html`, `events`,
-    /// `restorable`. In a list, `detailed` is a boolean standing in for the prose;
+    /// `show --json` is bigger: it adds `body`, `body_html`, `events`, `restorable`
+    /// and `text_version`. In a list, `detailed` is a boolean standing in for the prose;
     /// piped into `edit --body` it writes `True` over the body. `show <id> --body`
     /// prints the body alone.
     #[arg(long, global = true)]
@@ -198,7 +198,8 @@ pub(crate) enum Command {
     Hook,
     /// Who holds what, open/total: sessions, the person, the pile.
     Sessions {
-        /// Every conversation ever, including those never given work: where to find a new one's id.
+        /// Every conversation on record, including those never given work: where to find a
+        /// new one's id. One is on record once it has a name or has changed something.
         #[arg(long)]
         all: bool,
     },

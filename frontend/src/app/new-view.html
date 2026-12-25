@@ -1,42 +1,44 @@
 <form (ngSubmit)="file()">
   <mat-form-field appearance="outline" subscriptSizing="dynamic">
-    <mat-label>Subject</mat-label>
-    <input
+    <mat-label>Title</mat-label>
+    <!-- A textarea, so a long title wraps and all of it is in view; still one line of text. -->
+    <textarea
       matInput
+      class="title"
       name="subject"
+      rows="1"
       [ngModel]="subject()"
-      (ngModelChange)="subject.set($event)"
+      (ngModelChange)="subject.set(oneLine($event))"
+      (keydown.enter)="$event.preventDefault()"
       [maxlength]="maxSubject"
       required
       autocomplete="off"
-    />
-    <!-- Said here rather than in a README: this is the moment somebody is about
-         to write an essay into a field that is re-sent on every turn. -->
-    <mat-hint>One line. It is what every prompt sees, so keep it a hook.</mat-hint>
+    ></textarea>
+    <mat-hint>One line: it is all a list shows.</mat-hint>
+    <mat-hint align="end">{{ subject().length }} / {{ maxSubject }}</mat-hint>
   </mat-form-field>
 
   <mat-form-field appearance="outline" subscriptSizing="dynamic">
     <mat-label>Notes</mat-label>
     <textarea
       matInput
+      class="notes"
       name="body"
       [ngModel]="body()"
       (ngModelChange)="body.set($event)"
       rows="8"
     ></textarea>
-    <mat-hint>Markdown. Never injected — read when the task is opened.</mat-hint>
+    <mat-hint>Optional. Markdown works.</mat-hint>
   </mat-form-field>
 
   <mat-form-field appearance="outline" subscriptSizing="dynamic">
     <mat-label>For</mat-label>
     <mat-select name="to" [ngModel]="to()" (ngModelChange)="to.set($event)">
-      <mat-option value="nobody">the pile</mat-option>
-      @if (me(); as who) {
-        <mat-option value="me">{{ who }}</mat-option>
+      <mat-option value="me">{{ me() ?? 'me' }}</mat-option>
+      @for (session of handover(); track session.id) {
+        <mat-option [value]="session.id">{{ session.name }}</mat-option>
       }
-      @for (session of sessionOptions(); track session.id) {
-        <mat-option [value]="session.id">{{ session.label }}</mat-option>
-      }
+      <mat-option value="nobody">nobody yet (the pile)</mat-option>
     </mat-select>
     @if (extrasFailed(); as why) {
       <mat-hint>Sessions could not be read ({{ why }}).</mat-hint>
@@ -55,39 +57,56 @@
         (ngModelChange)="spare.set($event)"
         placeholder="what has to be true before someone can own it"
       />
-      <mat-hint>Required for the pile. Most work belongs to whoever files it.</mat-hint>
+      <mat-hint>Needed to leave a task for whoever picks it up.</mat-hint>
     </mat-form-field>
   }
 
-  <!-- Last, and starting on NOTHING. Filing means answering this: a level,
-       or `unassessed` for work you are not the one to judge. A default
-       would answer for the filer. -->
+  <!-- Starting on nothing: a default would answer for the filer. -->
   <mat-form-field appearance="outline" subscriptSizing="dynamic">
     <mat-label>Priority</mat-label>
     <mat-select name="priority" [ngModel]="priority()" (ngModelChange)="priority.set($event)">
-      <mat-option [value]="null">unassessed — nobody has judged this yet</mat-option>
+      <mat-option [value]="null">not ranked — its holder decides</mat-option>
       @for (p of priorities; track p) {
         <mat-option [value]="p">{{ p }} — {{ priorityGloss[p] }}</mat-option>
       }
     </mat-select>
-    <mat-hint>Required. Unassessed sorts where P2 does, but says nobody judged it.</mat-hint>
+    <mat-hint>How urgent it is. Not ranked sorts where P2 does.</mat-hint>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-label>Deadline</mat-label>
+    <input matInput type="date" name="due" [ngModel]="due()" (ngModelChange)="due.set($event)" />
+    @if (due()) {
+      <button
+        matSuffix
+        mat-icon-button
+        type="button"
+        (click)="due.set('')"
+        aria-label="Take the deadline off"
+      >
+        <mat-icon>close</mat-icon>
+      </button>
+    }
+    <mat-hint>Optional. In its last week a task is treated as P0.</mat-hint>
   </mat-form-field>
 
   @if (failed(); as why) {
-    <p class="failed">{{ why }}</p>
+    <p class="failed" role="alert">{{ why }}</p>
   }
 
-  <button
-    mat-flat-button
-    type="submit"
-    [disabled]="
-      saving() ||
-      !subject().trim() ||
-      priority() === undefined ||
-      (to() === 'nobody' && !spare().trim())
-    "
-  >
-    <mat-icon>add</mat-icon>
-    File it
-  </button>
+  <div class="actions">
+    <button
+      mat-flat-button
+      type="submit"
+      [disabled]="
+        saving() ||
+        !subject().trim() ||
+        priority() === undefined ||
+        (to() === 'nobody' && !spare().trim())
+      "
+    >
+      <mat-icon>add</mat-icon>
+      File it
+    </button>
+  </div>
 </form>

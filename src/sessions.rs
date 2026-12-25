@@ -1,7 +1,8 @@
 //! The conversations work can be handed to. The session id is the identity
 //! and everything points at it; the name is a cached attribute the CLI reads
 //! from the transcript ([`crate::agent_name`]) and sends on every request. A
-//! session's first request creates its row: there is no enrolment step.
+//! row is made when a session first says its name or first writes: there is no
+//! enrolment step.
 
 use anyhow::Context;
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -35,27 +36,10 @@ struct Row {
 
 /// Record that a session exists, and its name.
 ///
-/// An absent or empty name keeps the stored one (the prompt hook sends only
-/// the id). A non-UUID id equal to another conversation's name is refused, or
-/// it would capture every `--to <name>` meant for that one.
+/// An absent or empty name keeps the stored one.
 pub async fn touch(pool: &MySqlPool, id: &str, name: Option<&str>) -> Result<()> {
     let name = name.map(str::trim).filter(|n| !n.is_empty());
-    if !is_uuid(id) {
-        let named: Option<(String,)> =
-            sqlx::query_as("SELECT id FROM sessions WHERE name = ? AND id <> ? LIMIT 1")
-                .bind(id)
-                .bind(id)
-                .fetch_optional(pool)
-                .await
-                .context("checking a session id against the names")?;
-        if let Some((other,)) = named {
-            return Err(AppError::BadRequest(format!(
-                "`{id}` is the name of conversation {other}, not an id. A session id is \
-                 the conversation's own, `$CLAUDE_CODE_SESSION_ID`: drop `--session` or \
-                 `TASKS_SESSION`, or pass {other}. Nothing was recorded."
-            )));
-        }
-    }
+    its_own_id(pool, id).await?;
     sqlx::query(
         "INSERT INTO sessions (id, name) VALUES (?, ?) \
          ON DUPLICATE KEY UPDATE name = COALESCE(VALUES(name), name), last_seen = NOW()",
@@ -68,14 +52,44 @@ pub async fn touch(pool: &MySqlPool, id: &str, name: Option<&str>) -> Result<()>
     Ok(())
 }
 
-/// Whether the service has seen this session.
-pub async fn exists(pool: &MySqlPool, id: &str) -> Result<bool> {
-    let found: Option<(String,)> = sqlx::query_as("SELECT id FROM sessions WHERE id = ?")
+/// Refuse an id that is another conversation's name: recorded, it would capture
+/// every `--to <name>` meant for that one. A UUID is nobody's name.
+async fn its_own_id(pool: &MySqlPool, id: &str) -> Result<()> {
+    if is_uuid(id) {
+        return Ok(());
+    }
+    let named: Option<(String,)> =
+        sqlx::query_as("SELECT id FROM sessions WHERE name = ? AND id <> ? LIMIT 1")
+            .bind(id)
+            .bind(id)
+            .fetch_optional(pool)
+            .await
+            .context("checking a session id against the names")?;
+    match named {
+        Some((other,)) => Err(AppError::BadRequest(format!(
+            "`{id}` is the name of conversation {other}, not an id. A session id is \
+             the conversation's own, `$CLAUDE_CODE_SESSION_ID`: drop `--session` or \
+             `TASKS_SESSION`, or pass {other}. Nothing was recorded."
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Note that a session read its digest. One that says its name is recorded
+/// ([`touch`]); a nameless one is only marked seen, and only if it has a row:
+/// every one-shot `claude -p` reads one digest and never returns, and recorded,
+/// those were nearly every row of the table.
+pub async fn seen(pool: &MySqlPool, id: &str, name: Option<&str>) -> Result<()> {
+    if name.is_some_and(|n| !n.trim().is_empty()) {
+        return touch(pool, id, name).await;
+    }
+    its_own_id(pool, id).await?;
+    sqlx::query("UPDATE sessions SET last_seen = NOW() WHERE id = ?")
         .bind(id)
-        .fetch_optional(pool)
+        .execute(pool)
         .await
-        .context("looking for a session")?;
-    Ok(found.is_some())
+        .context("marking a session seen")?;
+    Ok(())
 }
 
 /// One party's share of the work. `total` adds what they finished, so `0/56`
@@ -166,7 +180,7 @@ pub async fn holders(pool: &MySqlPool, person: &str) -> Result<Vec<Holder>> {
     Ok(out)
 }
 
-/// Every session known, most recently seen first.
+/// Every session on record, most recently seen first.
 pub async fn list(pool: &MySqlPool) -> Result<Vec<Session>> {
     let rows: Vec<Row> = sqlx::query_as(concat!(
         "SELECT s.id, s.name, s.first_seen, s.last_seen, COUNT(t.id) AS open ",

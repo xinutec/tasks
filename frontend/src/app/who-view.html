@@ -1,92 +1,29 @@
 @if (loading()) {
   <mat-progress-bar mode="indeterminate" />
 } @else {
-  <header class="lede">
-    <span class="all">{{ total() }} filed in all</span>
-  </header>
-
   @if (extrasFailed(); as why) {
-    <p class="failed">Could not read who holds what ({{ why }}).</p>
+    <p class="failed" role="alert">Could not read who holds what ({{ why }}).</p>
   } @else if (rows().length === 0) {
     <p class="empty">Nobody has anything. That is allowed.</p>
   }
 
-  <ul class="holders">
-    @for (row of rows(); track row.kind + (row.id ?? '')) {
-      <li [class.quiet]="row.open === 0">
-        @if (renaming() === row.id) {
-          <!-- The row becomes the form, so the name is edited where it will end up. -->
-          <form class="rename" (ngSubmit)="saveRename(row.id ?? '')">
-            <mat-icon aria-hidden="true">smart_toy</mat-icon>
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>Name this conversation</mat-label>
-              <input
-                matInput
-                name="name"
-                [ngModel]="draft()"
-                (ngModelChange)="draft.set($event)"
-                [disabled]="saving()"
-                autocomplete="off"
-                cdkFocusInitial
-              />
-              <!-- Which conversation, since the form replaced the row that said it; and
-                   how long the name lasts, since the CLI sends Claude Code's own. -->
-              <mat-hint>{{ row.id }} — replaced when this session next runs a command</mat-hint>
-            </mat-form-field>
-            <button mat-icon-button type="button" (click)="cancelRename()" aria-label="Cancel">
-              <mat-icon>close</mat-icon>
-            </button>
-            <!-- Disabled on blank, which the service refuses. -->
-            <button
-              mat-icon-button
-              type="submit"
-              [disabled]="saving() || !draft().trim()"
-              aria-label="Save the name"
-            >
-              <mat-icon>check</mat-icon>
-            </button>
-          </form>
-        } @else {
-          <!-- The count opens onto that holder's work in the list. -->
-          <a [routerLink]="['/']" [queryParams]="{ who: row.focus }">
-            <mat-icon aria-hidden="true">
-              {{ row.kind === 'person' ? 'person' : row.kind === 'nobody' ? 'inbox' : 'smart_toy' }}
-            </mat-icon>
-            <span class="who">
-              <span class="name">{{ row.label }}</span>
-              @if (row.handle) {
-                <span class="handle">{{ row.handle }}</span>
-              }
-            </span>
-            <span class="count">
-              <span class="open">{{ row.open }}</span><span class="of">/{{ row.total }}</span>
-            </span>
-          </a>
-          <!-- Outside the anchor, or one tap does two things. Sessions only: the
-               person and the pile have no name to give. -->
-          @if (row.kind === 'session' && row.id) {
-            <button
-              mat-icon-button
-              class="edit"
-              (click)="startRename(row.id, row.name ?? null)"
-              [attr.aria-label]="'Name ' + row.label"
-            >
-              <mat-icon>edit</mat-icon>
-            </button>
-          }
-        }
-      </li>
-    }
-  </ul>
-
-  @if (failed(); as why) {
-    <p class="failed">{{ why }}</p>
+  @if (rows().length > 0) {
+    <!-- Over the numbers it explains. Dropped tasks count in neither. -->
+    <p class="key">open / including done</p>
+    <mat-nav-list aria-label="Who has what">
+      @for (row of rows(); track row.kind + (row.id ?? '')) {
+        <!-- Opens onto that holder's work in the list. -->
+        <a
+          mat-list-item
+          [routerLink]="['/']"
+          [queryParams]="{ who: row.focus }"
+          [class.quiet]="row.open === 0"
+        >
+          <mat-icon matListItemIcon aria-hidden="true">{{ icon[row.kind] }}</mat-icon>
+          <span matListItemTitle>{{ row.label }}</span>
+          <span matListItemMeta class="count">{{ row.open }} / {{ row.total }}</span>
+        </a>
+      }
+    </mat-nav-list>
   }
-
-  <!-- What is left out is said, or the list reads as complete. Most conversations
-       have never held anything; `task sessions --all` has them. -->
-  <p class="key">
-    open / everything ever held — a finished task keeps its holder. Conversations that have never
-    held anything are not listed.
-  </p>
 }

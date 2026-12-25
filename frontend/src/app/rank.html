@@ -1,0 +1,5 @@
+@if (task().escalated_to; as raised) {
+  <span class="rank raised">{{ raised }}!</span>
+} @else if (task().priority; as set) {
+  <span class="rank" [class]="set">{{ set }}</span>
+}

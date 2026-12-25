@@ -26,22 +26,43 @@ pub struct Closed {
     pub at: DateTime<Utc>,
 }
 
-/// The ids a text names as `#<digits>`, in order, each once. A bare number is
-/// as often a count or a port.
-pub fn mentioned(text: &str) -> Vec<TaskId> {
-    let mut seen = BTreeSet::new();
-    let mut ids = Vec::new();
-    let mut rest = text;
-    while let Some(at) = rest.find('#') {
-        rest = &rest[at + 1..];
-        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        if let Ok(id) = rest[..digits].parse::<TaskId>()
-            && seen.insert(id)
+/// Where a text names tasks as `#<digits>`: each one's byte range and id. A bare
+/// number is as often a count or a port. Not touching a letter or digit on
+/// either side (`recall#79` was another numbering), nor with a leading zero (a
+/// hex colour).
+pub fn mentions(text: &str) -> Vec<(std::ops::Range<usize>, TaskId)> {
+    let joined = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find('#').map(|at| from + at) {
+        let digits = text[at + 1..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
+        let end = at + 1 + digits;
+        from = end;
+        let number = &text[at + 1..end];
+        if joined(text[..at].chars().next_back())
+            || joined(text[end..].chars().next())
+            || number.starts_with('0')
         {
-            ids.push(id);
+            continue;
+        }
+        if let Ok(id) = number.parse::<TaskId>() {
+            found.push((at..end, id));
         }
     }
-    ids
+    found
+}
+
+/// The ids a text names ([`mentions`]), in order, each once.
+pub fn mentioned(text: &str) -> Vec<TaskId> {
+    let mut seen = BTreeSet::new();
+    mentions(text)
+        .into_iter()
+        .map(|(_, id)| id)
+        .filter(|id| seen.insert(*id))
+        .collect()
 }
 
 #[derive(sqlx::FromRow)]

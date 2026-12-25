@@ -161,20 +161,26 @@ reads what Claude Code calls the conversation out of its own transcript
 `task rename` refuses when there is a name to derive, because the next command
 would overwrite it.
 
+**A conversation is on record once it has a name or has changed something.** The
+prompt hook sends the name with its digest request, so a new conversation can be
+handed work by name before it has written anything. A nameless reader leaves no
+row: every one-shot `claude -p` on the machine runs the hook once and never
+returns (`sessions::seen`).
+
 **The id is global**, so `task show 4` needs nothing else to resolve it.
 
 ## Views
 
 | route | what |
 | --- | --- |
-| `/` | the open list, in the backend's order, filtered by holder |
+| `/` | the open list, in the backend's order, filtered by holder; it opens on the reader's own |
 | `/t/:id` | one task: its prose, its status, who holds it, its history |
+| `/t/:id/edit` | its title, deadline and notes, as a form |
 | `/new` | file one |
 | `/who` | who holds what: `open/total` per session, for the person, and the pile |
 
 **`/who` and `task sessions` answer with *holders*, not every session row.** A
-row exists for every conversation that ever asked for a digest, and nearly all
-of them never held anything. The predicate is *has ever been assigned a task*,
+conversation on record may never have held anything. The predicate is *has ever been assigned a task*,
 not *has anything open*, so a cleared plate still says who cleared it.
 `task sessions --all` is every row — how a brand-new conversation's id is found.
 
@@ -398,6 +404,14 @@ but a writer told the text was rewritten recently by somebody else can stop.
 `task undo` restores what the latest edit replaced, and refuses without
 `--anyway` when the edit it would revert is somebody else's.
 
+**An edit can say which text it was made from.** `GET /api/tasks/{id}` answers
+`text_version`, and a `PATCH` that sends it back is refused when the subject or
+body was written in between. The app's editor sends it, since it shows the text
+for minutes before saving; the CLI's one-shot edits do not.
+
+**`#12` in a body is a link to that task** in the HTML the app draws
+(`src/tasks/markdown.rs`); code and links are left as written.
+
 **`--json` on any read command prints what the service answered, verbatim**, so
 a claim about the data can be checked rather than parsed out of the human
 format; `task show <id> --body` prints the stored markdown alone. The JSON is
@@ -423,7 +437,7 @@ flake cannot rot unnoticed between switches.
 
 | credential | is | may |
 | --- | --- | --- |
-| Nextcloud session cookie | the person | everything but a focus, which belongs to a conversation |
+| Nextcloud session cookie | the person | everything but a focus and a session's name, which are the conversation's own |
 | `AGENT_TOKEN` + `X-Session-Id` | that session | everything, but it may rename and focus only itself |
 | `READER_TOKEN` | another app (Life) | `GET /api/person/tasks`: the person's open tasks, without prose |
 

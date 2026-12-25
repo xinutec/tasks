@@ -11,14 +11,14 @@
        on the list, an arrow up and the task's number on a task, from the route. -->
   <ui-scaffold title="tasks" [menu]="nav">
     <!-- On the bar, not in the menu: filing is what the app is for. -->
-    @if (!filing()) {
+    @if (!inForm()) {
       <a mat-icon-button routerLink="/new" aria-label="File a task">
         <mat-icon>add</mat-icon>
       </a>
     }
   </ui-scaffold>
   <mat-menu #nav="matMenu">
-    <a mat-menu-item routerLink="/" [queryParams]="{ done: 1 }">
+    <a mat-menu-item routerLink="/" [queryParams]="{ done: 1, who: 'all' }">
       <mat-icon>history</mat-icon>
       <span>Finished work</span>
     </a>
@@ -36,8 +36,6 @@
     }
   </mat-menu>
 
-  <!-- The stamp inside the scroller: below it, a page scrolled under it reads
-       as the stamp drawn over the page's last line. -->
   <main class="content">
     <router-outlet />
     <footer class="build" [title]="'built ' + builtAt">

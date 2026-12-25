@@ -2,30 +2,14 @@ import { Page, test } from '@playwright/test';
 
 import type { Refusal } from '../src/app/errors';
 import type { Created, Task, Updated } from '../src/app/models';
-import { DETAIL, DROPPED, SESSIONS, TASKS, mockApi } from './fixtures';
+import { DETAIL, DROPPED, SESSIONS, TASKS, many, mockApi } from './fixtures';
 
 /**
  * Write one picture, animations finished: Material fades menus in, and
  * Playwright would shoot them half-transparent.
  */
-async function shot(page: Page, name: string, whole = false): Promise<void> {
-  const path = `ui-snapshots/${name}.png`;
-  const viewport = page.viewportSize();
-  if (!whole || !viewport) {
-    await page.screenshot({ path, animations: 'disabled' });
-    return;
-  }
-  // Not `fullPage: true`: `main` scrolls inside a fixed shell, so a full-page
-  // shot cuts the scrolled part. The viewport grows to the content instead.
-  const height = await page.evaluate(() => {
-    const main = document.querySelector('main');
-    if (!main) return document.documentElement.scrollHeight;
-    return main.scrollHeight + (window.innerHeight - main.clientHeight);
-  });
-  // Capped, or the image is too tall to look at.
-  await page.setViewportSize({ width: viewport.width, height: Math.min(height, 4000) });
-  await page.screenshot({ path, animations: 'disabled' });
-  await page.setViewportSize(viewport);
+async function shot(page: Page, name: string, fullPage = false): Promise<void> {
+  await page.screenshot({ path: `ui-snapshots/${name}.png`, animations: 'disabled', fullPage });
 }
 
 /**
@@ -35,14 +19,23 @@ async function shot(page: Page, name: string, whole = false): Promise<void> {
 test('every screen, at phone width', async ({ page }) => {
   await mockApi(page);
 
+  // What the app opens on: the reader's own.
   await page.goto('/');
+  await page.getByText('Nothing watches the boot disk').waitFor();
+  await shot(page, 'list-mine', true);
+  // The ranks differ by colour, and each theme has its own.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot(page, 'list-mine-dark', true);
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  await page.goto('/?who=all');
   await page.getByText('Stop walking every transcript').waitFor();
   await shot(page, 'list', true);
 
   await page.getByRole('searchbox', { name: 'Search' }).fill('transcript');
   await shot(page, 'list-search');
 
-  await page.goto('/?done=1');
+  await page.goto('/?done=1&who=all');
   await page.getByRole('heading', { name: '2 tasks' }).waitFor();
   await shot(page, 'list-closed');
 
@@ -67,9 +60,9 @@ test('every screen, at phone width', async ({ page }) => {
   await shot(page, 'nav');
 
   await page.goto(`/t/${TASKS[1].id}`);
-  // The move menu, where a 36-character id has least room.
+  // The move menu: the person, the pile and the named sessions.
   await page.locator('.move').click();
-  await page.getByRole('menuitem', { name: SESSIONS[1].id }).waitFor();
+  await page.getByRole('menuitem', { name: 'memview' }).waitFor();
   await shot(page, 'move');
 
   // The rank menu: its glosses are the longest prose in the app.
@@ -122,10 +115,15 @@ test('every screen, at phone width', async ({ page }) => {
     .getByRole('radiogroup', { name: 'Status' })
     .getByRole('radio', { name: 'done' })
     .click();
-  await page
-    .getByRole('heading', { name: 'Closed with its text as it was' })
-    .scrollIntoViewIfNeeded();
+  await page.getByLabel('What came of it?').fill('It works: deployed in a2c3ab6.');
+  await page.getByRole('button', { name: 'Add it above the notes' }).scrollIntoViewIfNeeded();
   await shot(page, 'closed-unwritten');
+
+  // Editing: the three fields, and the buttons still in reach under the notes.
+  await page.route('**/api/tasks/*', (r) => r.fulfill({ json: DETAIL }));
+  await page.goto(`/t/${TASKS[1].id}/edit`);
+  await page.getByLabel('Notes').waitFor();
+  await shot(page, 'edit', true);
 
   await page.route('**/api/tasks', (r) =>
     r.request().method() === 'POST'
@@ -138,8 +136,7 @@ test('every screen, at phone width', async ({ page }) => {
       : r.fulfill({ json: TASKS }),
   );
   await page.goto('/new');
-  await page.getByLabel('Subject').fill('four more bugs found after #89');
-  await page.getByLabel("Why is this nobody's?").fill('any session can take it');
+  await page.getByLabel('Title').fill('four more bugs found after #89');
   await page.getByLabel('Priority').click();
   await page.getByRole('option', { name: 'P2', exact: false }).click();
   await page.getByRole('button', { name: 'File it' }).click();
@@ -165,24 +162,34 @@ test('every screen, at phone width', async ({ page }) => {
   await page.getByRole('link', { name: new RegExp(SESSIONS[1].id.slice(0, 8)) }).click();
   await shot(page, 'who-focused-unnamed', true);
 
-  // Renaming the unnamed session: does the row-turned-form fit a phone?
-  await page.goto('/who');
-  await page.getByRole('heading', { name: 'Who has what' }).waitFor();
-  await page
-    .getByRole('button', { name: new RegExp(`Name ${SESSIONS[1].id.slice(0, 8)}`) })
-    .click();
-  await page.getByRole('textbox').waitFor();
-  await shot(page, 'who-renaming', true);
-
   await page.goto('/new');
   await page.getByRole('heading', { name: 'File a task' }).waitFor();
   await shot(page, 'new', true);
 
   // The pile's reason field, which only appears once the pile is chosen.
   await page.getByRole('combobox', { name: 'For' }).click();
-  await page.getByRole('option', { name: 'the pile' }).click();
+  await page.getByRole('option', { name: /the pile/ }).click();
   await page.getByLabel("Why is this nobody's?").waitFor();
   await shot(page, 'new-pile', true);
+
+  // A list that could not be read again: the reason above what was read last.
+  let down = false;
+  await page.route('**/api/tasks**', (r) => (down ? r.abort() : r.fallback()));
+  await page.goto('/');
+  await page.getByText('Nothing watches the boot disk').waitFor();
+  down = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.getByRole('alert').waitFor();
+  await shot(page, 'list-stale');
+  down = false;
+
+  // A long list, scrolled: the bar stays above the rows.
+  await page.route('**/api/tasks**', (r) =>
+    r.fulfill({ json: many(TASKS[3], 'Mine') satisfies Task[] }),
+  );
+  await page.goto('/');
+  await page.getByText('Mine 30').scrollIntoViewIfNeeded();
+  await shot(page, 'list-scrolled');
 
   // Empty: easy to leave looking broken.
   await page.route('**/api/tasks**', (r) => r.fulfill({ json: [] satisfies Task[] }));

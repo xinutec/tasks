@@ -9,16 +9,17 @@ import { Router } from '@angular/router';
 import { scaffoldTitle } from '@xinutec/ui-scaffold';
 
 import { reason } from './errors';
-import { PRIORITIES, PRIORITY_GLOSS, sessionLabel } from './holder';
+import { PRIORITIES, PRIORITY_GLOSS } from './holder';
 import { Assignee, Priority } from './models';
+import { MAX_SUBJECT, oneLine } from './subject';
 import { TaskStore } from './task-store';
 import { TasksApi } from './tasks-api';
 
-/** File a task. The subject is capped at the column and says so: it reaches every prompt. */
+/** File a task. The title is capped at the column: it is the line every list and prompt shows. */
 @Component({
   selector: 'app-new-view',
   templateUrl: './new-view.html',
-  styleUrl: './new-view.scss',
+  styleUrl: './task-form.scss',
   imports: [
     FormsModule,
     MatButtonModule,
@@ -29,8 +30,8 @@ import { TasksApi } from './tasks-api';
   ],
 })
 export class NewView {
-  /** Matches `MAX_SUBJECT` in `tasks::types`, and the column. */
-  readonly maxSubject = 200;
+  readonly maxSubject = MAX_SUBJECT;
+  readonly oneLine = oneLine;
 
   private api = inject(TasksApi);
   private store = inject(TaskStore);
@@ -39,7 +40,10 @@ export class NewView {
 
   readonly subject = signal('');
   readonly body = signal('');
-  readonly to = signal<string>('nobody');
+  /** `YYYY-MM-DD`, or empty for none: a date input's own value. */
+  readonly due = signal('');
+  /** `me`, `nobody`, or a session's id. Whoever files a task usually means to do it. */
+  readonly to = signal<string>('me');
   /**
    * Three states: `undefined` is not yet answered, `null` is a chosen
    * `unassessed`. No starting value, which would answer for the filer; filing is
@@ -49,9 +53,7 @@ export class NewView {
   readonly priorities = PRIORITIES;
   readonly priorityGloss = PRIORITY_GLOSS;
 
-  readonly sessionOptions = computed(() =>
-    this.store.sessions().map((session) => ({ id: session.id, label: sessionLabel(session) })),
-  );
+  readonly handover = this.store.named;
   readonly me = computed(() => this.store.personId());
   /** Why it is nobody's: sent only with the pile, which needs it. */
   readonly spare = signal('');
@@ -93,6 +95,7 @@ export class NewView {
         body: this.body(),
         // Always sent, null for unassessed: the service refuses an omitted key.
         priority,
+        ...(this.due() ? { due: this.due() } : {}),
         assignee: this.assignee(),
         // Only with the pile; refused beside a real holder.
         ...(this.to() === 'nobody' ? { spare } : {}),

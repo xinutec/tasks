@@ -54,7 +54,7 @@ export interface Task {
   /** Whether any blocker is still open. Absent means false. */
   blocked?: boolean;
   assignee: Assignee;
-  /** Whether there is prose behind it worth opening. */
+  /** Whether there is prose behind it, for the CLI: nearly every task has some, so no view says so. */
   detailed: boolean;
   /** Body lines, for the CLI; no view draws it. */
   body_lines: number;
@@ -128,6 +128,8 @@ export interface TaskDetail extends Task {
   events: TaskEvent[];
   /** Whether there is a previous version, without fetching it. */
   restorable: boolean;
+  /** Which write of the subject or body this is: what an edit sends back (`Change.text_version`). */
+  text_version: number;
   /** What a model last said about this body, kept for whoever opens it. */
   sprawl_said?: string;
 }
@@ -233,4 +235,10 @@ export interface Change {
    * a shorter one.
    */
   replace_body?: boolean;
+  /**
+   * The `TaskDetail.text_version` this edit was made from: the server refuses it
+   * if the text was written in between. The editor shows the text for minutes, so
+   * it sends this; a one-tap change overwrites no words and doesn't.
+   */
+  text_version?: number;
 }

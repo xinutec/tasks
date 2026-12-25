@@ -47,32 +47,6 @@
     }
   }
 
-  // Same shape as the list's, so a rank reads the same in both places.
-  .priority {
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-weight: 700;
-    background: var(--mat-sys-surface-container-high);
-
-    &.P0,
-    &.P1 {
-      background: var(--mat-sys-error-container);
-      color: var(--mat-sys-on-error-container);
-    }
-
-    &.P3,
-    &.P4 {
-      opacity: 0.6;
-    }
-    // A level a deadline raised must not look chosen: the `!` says it in text, the
-    // outline at a glance. Same in both views.
-    &.raised {
-      background: transparent;
-      outline: 1px dashed currentColor;
-      outline-offset: -1px;
-    }
-  }
-
   // Struck through, not coloured: nothing went wrong, the line just no longer applies.
   .dropped {
     text-decoration: line-through;
@@ -173,6 +147,10 @@
       subtitle-text-color: var(--mat-sys-on-surface-variant),
     )
   );
+}
+
+.note mat-form-field {
+  width: 100%;
 }
 
 .sprawl .said {

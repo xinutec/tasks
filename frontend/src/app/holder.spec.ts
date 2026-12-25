@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { EVERYTHING, focusOn, holderLabel, inBucket, parseWho, whoParam } from './holder';
+import { MINE, focusOn, holderLabel, inBucket, parseWho, whoParam } from './holder';
 import { Assignee } from './models';
 
 const nobody: Assignee = { kind: 'nobody' };
@@ -106,19 +106,19 @@ describe('parseWho', () => {
     expect(parseWho('person:user')).toEqual({ kind: 'person', id: 'user' });
   });
 
-  it('falls back to everything rather than to nothing', () => {
+  it('falls back to the default rather than to nothing', () => {
     // A cast would type `?who=garbage` as valid and match no branch — an
     // empty list, which reads as "no open work" rather than as a bad URL.
     for (const raw of [null, undefined, '', 'garbage', 'session', 'session:', 'person:']) {
-      expect(parseWho(raw), `${raw}`).toEqual(EVERYTHING);
+      expect(parseWho(raw), `${raw}`).toEqual(MINE);
     }
   });
 
   it('round-trips through the URL', () => {
-    for (const raw of ['mine', 'sessions', 'pile', 'session:sess-1', 'person:user']) {
+    for (const raw of ['all', 'sessions', 'pile', 'session:sess-1', 'person:user']) {
       expect(whoParam(parseWho(raw))).toBe(raw);
     }
-    // `all` is the default and is left out of the URL entirely.
-    expect(whoParam(parseWho('all'))).toBe(null);
+    // `mine` is the default and is left out of the URL entirely.
+    expect(whoParam(parseWho('mine'))).toBe(null);
   });
 });

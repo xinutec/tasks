@@ -7,6 +7,8 @@
 mod common;
 
 use tasks::sessions;
+use tasks::tasks::repo::{self, NewTask};
+use tasks::tasks::types::{Actor, Assignee, AssigneeKind, Ranking, TaskId};
 
 const RECALL: &str = "d5c6955f-a76d-45af-b48e-f9ecc92225a0";
 
@@ -104,4 +106,80 @@ async fn the_migration_leaves_a_phantom_that_still_holds_a_task() {
         .await
         .unwrap();
     assert!(kept.is_some(), "a phantom holding a task was deleted");
+}
+
+async fn filed(pool: &sqlx::MySqlPool, by: &Actor, held_by: Assignee) -> TaskId {
+    repo::create(
+        pool,
+        NewTask {
+            subject: "a task".into(),
+            checked: true,
+            not_duplicate_of: Vec::new(),
+            body: String::new(),
+            priority: Ranking::Unassessed,
+            due: None,
+            blocked_on: Vec::new(),
+            assignee: Some(held_by),
+            spare: None,
+        },
+        by,
+    )
+    .await
+    .expect("filing")
+    .id
+}
+
+/// The cleanup takes the rows a digest read left behind, and no row that has a
+/// name, a task, a line of history or a focus.
+#[tokio::test]
+async fn the_cleanup_takes_only_rows_that_did_nothing_but_read() {
+    let pool = common::fresh_db().await;
+    let person = Assignee {
+        kind: AssigneeKind::Person,
+        id: Some("user".into()),
+        name: None,
+    };
+    sessions::touch(&pool, RECALL, Some("recall"))
+        .await
+        .unwrap();
+    for id in ["read-once", "read-twice", "wrote", "holds", "focused"] {
+        sessions::touch(&pool, id, None).await.unwrap();
+    }
+    sessions::touch(&pool, "read-twice", None).await.unwrap();
+    let task = filed(&pool, &Actor::Session("wrote".into()), person).await;
+    filed(
+        &pool,
+        &Actor::Person("user".into()),
+        Assignee {
+            kind: AssigneeKind::Session,
+            id: Some("holds".into()),
+            name: None,
+        },
+    )
+    .await;
+    tasks::tasks::focus::enter(
+        &pool,
+        "focused",
+        &[task].into_iter().collect(),
+        chrono::Duration::hours(1),
+    )
+    .await
+    .expect("focusing");
+    tasks::tasks::focus::leave(&pool, "focused")
+        .await
+        .expect("leaving");
+
+    sqlx::raw_sql(include_str!("../migrations/0019_one_off_sessions.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let mut left: Vec<String> = sessions::list(&pool)
+        .await
+        .expect("listing")
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
+    left.sort();
+    assert_eq!(left, [RECALL, "focused", "holds", "wrote"]);
 }
