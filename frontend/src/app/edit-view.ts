@@ -88,12 +88,16 @@ export class EditView {
     this.failed.set(null);
     this.api.task(id).subscribe({
       next: (task) => {
+        // An answer for a task since left would fill the form with another's words.
+        if (Number(this.id()) !== id) return;
         this.opened.set(task);
         this.subject.set(task.subject);
         this.due.set(task.due ?? '');
         this.body.set(task.body);
       },
-      error: (err: unknown) => this.failed.set(reason(err)),
+      error: (err: unknown) => {
+        if (Number(this.id()) === id) this.failed.set(reason(err));
+      },
     });
   }
 
